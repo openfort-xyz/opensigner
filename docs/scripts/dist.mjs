@@ -24,22 +24,6 @@ function isPageDirectory(name) {
   return name !== 'RSC' && name !== 'assets' && !name.endsWith('.d')
 }
 
-export function collectRoutes(dir, prefix = '') {
-  const routes = []
-  for (const entry of NodeFS.readdirSync(dir, { withFileTypes: true })) {
-    const full = NodePath.join(dir, entry.name)
-    if (entry.isDirectory()) {
-      if (!isPageDirectory(entry.name)) continue
-      routes.push(...collectRoutes(full, `${prefix}/${entry.name}`))
-      continue
-    }
-    if (!entry.name.endsWith('.html')) continue
-    if (entry.name === 'index.html') routes.push(prefix || '/')
-    else routes.push(`${prefix}/${entry.name.replace(/\.html$/, '')}`)
-  }
-  return routes
-}
-
 /** Page HTML files relative to distRoot, walked with the same skip rules. */
 export function collectHtmlFiles(dir, prefix = '') {
   const files = []
@@ -54,6 +38,16 @@ export function collectHtmlFiles(dir, prefix = '') {
     if (entry.name.endsWith('.html')) files.push(rel)
   }
   return files
+}
+
+/** `security/overview/index.html` -> `/security/overview`, `index.html` -> `/`. */
+export function routeForHtmlFile(rel) {
+  const route = `/${rel}`.replace(/\/index\.html$/, '').replace(/\.html$/, '')
+  return route === '' ? '/' : route
+}
+
+export function collectRoutes(dir) {
+  return collectHtmlFiles(dir).map(routeForHtmlFile)
 }
 
 // 404 and the internal root layout are not indexable pages.

@@ -1,7 +1,7 @@
 import NodeFS from 'node:fs'
 import NodePath from 'node:path'
 import Process from 'node:process'
-import { collectHtmlFiles, findDistRoot, isIndexableRoute } from './dist.mjs'
+import { collectHtmlFiles, findDistRoot, isIndexableRoute, routeForHtmlFile } from './dist.mjs'
 
 // Fails the build when a link points at a `#fragment` that no longer exists.
 //
@@ -17,12 +17,6 @@ import { collectHtmlFiles, findDistRoot, isIndexableRoute } from './dist.mjs'
 // from a vendored document. Reading the output also means the anchors compared are
 // the ones a browser will actually resolve, not a reimplementation of the slugger.
 const distRoot = findDistRoot('check-anchors')
-
-/** `security/overview/index.html` -> `/security/overview`, `index.html` -> `/`. */
-function routeForHtmlFile(rel) {
-  const route = `/${rel}`.replace(/\/index\.html$/, '').replace(/\.html$/, '')
-  return route === '' ? '/' : route
-}
 
 const pages = collectHtmlFiles(distRoot)
   .map((rel) => ({ rel, route: routeForHtmlFile(rel) }))
