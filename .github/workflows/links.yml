@@ -68,7 +68,7 @@ jobs:
       # links; gate on lychee's own exit code rather than on failure().
       - name: Open issue on scheduled failure
         if: github.event_name == 'schedule' && steps.lychee.outputs.exit_code != 0
-        uses: peter-evans/create-issue-from-file@v6.0.0
+        uses: peter-evans/create-issue-from-file@v6.1.0
         with:
           title: "Broken external links detected"
           content-filepath: ./lychee/out.md

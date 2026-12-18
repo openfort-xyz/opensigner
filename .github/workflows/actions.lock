@@ -11,7 +11,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-node@v7.0.0'
         - 'lycheeverse/lychee-action@v2.9.0'
-        - 'peter-evans/create-issue-from-file@v6.0.0'
+        - 'peter-evans/create-issue-from-file@v6.1.0'
     '.github/workflows/spelling.yml':
         - 'actions/checkout@v7.0.1'
         - 'reviewdog/action-misspell@v1.30.0'
@@ -48,9 +48,9 @@ dependencies:
         commit: 'sha1-e7477775783ea5526144ba13e8db5eec57747ce8'
         owner_id: 74027027
         repo_id: 320929718
-    'peter-evans/create-issue-from-file@v6.0.0':
-        ref: 'v6.0.0'
-        commit: 'sha1-fca9117c27cdc29c6c4db3b86c48e4115a786710'
+    'peter-evans/create-issue-from-file@v6.1.0':
+        ref: 'v6.1.0'
+        commit: 'sha1-317443de07254248210a7c9e4ecd6633ed4822fa'
         owner_id: 18365890
         repo_id: 195505864
     'pnpm/action-setup@v6.1.0':
