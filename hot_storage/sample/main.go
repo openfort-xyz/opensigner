@@ -45,13 +45,16 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return serve(ctx, net.JoinHostPort(os.Getenv("HOST"), cmp.Or(os.Getenv("PORT"), "8080")))
+	listener, err := net.Listen("tcp", net.JoinHostPort(os.Getenv("HOST"), cmp.Or(os.Getenv("PORT"), "8080")))
+	if err != nil {
+		return err
+	}
+	return serve(ctx, listener, buildHandler())
 }
 
-func serve(ctx context.Context, addr string) error {
+func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
 	srv := &http.Server{
-		Addr:    addr,
-		Handler: buildHandler(),
+		Handler: handler,
 		// http.Server has no timeouts by default, so without these a client can
 		// hold a connection open indefinitely by sending or reading one byte at
 		// a time.
@@ -62,8 +65,8 @@ func serve(ctx context.Context, addr string) error {
 	}
 
 	failed := make(chan error, 1)
-	go func() { failed <- srv.ListenAndServe() }()
-	slog.Info("server listening", "addr", addr)
+	go func() { failed <- srv.Serve(listener) }()
+	slog.Info("server listening", "addr", listener.Addr().String())
 
 	select {
 	case err := <-failed:

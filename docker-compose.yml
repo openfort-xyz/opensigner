@@ -48,6 +48,7 @@ services:
     restart: unless-stopped
 
   iframe-sample:
+    <<: *unprivileged
     container_name: iframe-sample
     build:
       context: ./iframe/sample

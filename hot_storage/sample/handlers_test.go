@@ -271,3 +271,26 @@ func TestMigratedDataResponseHasOnlyDocumentedFields(t *testing.T) {
 		t.Fatalf("got %v, want exactly id, wallet and former_user", got)
 	}
 }
+
+// An account whose primary device row is gone keeps the statuses each route
+// documents: 404 for the device lookup, 400 for recovery.
+func TestMissingPrimaryDeviceStatuses(t *testing.T) {
+	setupHandlerTest(t)
+	account, device := seedAccount(t, "alice", "default", "0xaaa8")
+	if err := db.Delete(&device).Error; err != nil {
+		t.Fatalf("delete primary device: %v", err)
+	}
+
+	w := httptest.NewRecorder()
+	apiMux().ServeHTTP(w, asUser(httptest.NewRequest(http.MethodGet, "/v1/devices/primary", nil), "alice", "default"))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("GET /v1/devices/primary got %d, want 404", w.Code)
+	}
+
+	w = httptest.NewRecorder()
+	body := strings.NewReader(`{"account":"` + account.ID + `"}`)
+	apiMux().ServeHTTP(w, asUser(httptest.NewRequest(http.MethodPost, "/v2/devices/recover", body), "alice", "default"))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("POST /v2/devices/recover got %d, want 400", w.Code)
+	}
+}

@@ -163,7 +163,8 @@ func addDevice(tx *gorm.DB, share, signerID string, isPrimary bool) (Device, err
 	if err != nil {
 		return Device{}, err
 	}
-	return device, tx.Create(&device).Error
+	err = tx.Create(&device).Error
+	return device, err
 }
 
 // decryptDeviceShare decrypts a device's stored share, logging any failure: a
@@ -179,9 +180,14 @@ func decryptDeviceShare(w http.ResponseWriter, device Device) (string, bool) {
 	return share, true
 }
 
-func primaryDevice(w http.ResponseWriter, r *http.Request, signerID string) (Device, string, bool) {
+func primaryDevice(w http.ResponseWriter, r *http.Request, signerID string, notFoundStatus int) (Device, string, bool) {
 	var device Device
-	if err := db.First(&device, "signer_id = ? AND is_primary = true", signerID).Error; err != nil {
+	err := db.First(&device, "signer_id = ? AND is_primary = true", signerID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		http.Error(w, errNotFound, notFoundStatus)
+		return device, "", false
+	}
+	if err != nil {
 		serverError(w, r, err)
 		return device, "", false
 	}
@@ -276,7 +282,7 @@ func handleInitDevice(w http.ResponseWriter, r *http.Request, id identity) {
 		return
 	}
 	if err == nil {
-		_, share, ok := primaryDevice(w, r, account.SignerId)
+		_, share, ok := primaryDevice(w, r, account.SignerId, http.StatusInternalServerError)
 		if !ok {
 			return
 		}
@@ -344,7 +350,7 @@ func handleGetPrimaryDevice(w http.ResponseWriter, r *http.Request, id identity)
 	if !ok {
 		return
 	}
-	device, share, ok := primaryDevice(w, r, account.SignerId)
+	device, share, ok := primaryDevice(w, r, account.SignerId, http.StatusNotFound)
 	if !ok {
 		return
 	}
@@ -432,7 +438,7 @@ func handleRecoverDeviceV2(w http.ResponseWriter, r *http.Request, id identity) 
 	if !ok {
 		return
 	}
-	device, share, ok := primaryDevice(w, r, account.SignerId)
+	device, share, ok := primaryDevice(w, r, account.SignerId, http.StatusBadRequest)
 	if !ok {
 		return
 	}
