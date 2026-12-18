@@ -17,16 +17,10 @@ RUN corepack enable && corepack prepare pnpm@10.28.2 --activate
 # it carries.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 
-# The registry token is mounted as a BuildKit secret rather than passed as a build
-# arg. Build args are recorded in image metadata and readable with `docker
-# history`; a secret mount exists only for the duration of this layer.
-#
 # CI=true tells pnpm it is non-interactive, so it reports a dependency mismatch
 # instead of waiting on a confirmation prompt that can never arrive.
 ENV CI=true
-RUN --mount=type=secret,id=node_auth_token \
-    NODE_AUTH_TOKEN="$(cat /run/secrets/node_auth_token 2>/dev/null || true)" \
-    pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
 COPY . .
 

@@ -220,8 +220,6 @@ services:
     build:
       context: ./docs
       dockerfile: Dockerfile
-      secrets:
-        - node_auth_token
     image: openfort/keys-docs:latest
     networks:
       - frontend_network
@@ -247,10 +245,6 @@ networks:
   backend_network:
     driver: bridge
     internal: true
-
-secrets:
-  node_auth_token:
-    environment: NODE_AUTH_TOKEN
 
 volumes:
   of_postgres_data:
