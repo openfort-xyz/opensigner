@@ -80,8 +80,20 @@ func validateDefaultAuth(token string) (string, error) {
 		slog.Info(fmt.Sprintf("failed to authenticate user: '%v'", err))
 		return "", err
 	}
-	slog.Info("authenticated user", slog.String("externalUserId", userId))
+	slog.Info("authenticated user", slog.String("externalUserId", sanitizeLogValue(userId)))
 	return userId, nil
+}
+
+func sanitizeLogValue(s string) string {
+	clean := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+	clean = strings.ReplaceAll(clean, "\n", "")
+	clean = strings.ReplaceAll(clean, "\r", "")
+	return clean
 }
 
 func unauthorized(w http.ResponseWriter) {
