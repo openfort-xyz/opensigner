@@ -1,0 +1,260 @@
+POST /v1/devices/init as "alice"@"default" {"chainId":1}
+=> 200 application/json
+{"embedded":{"chainId":1},"nextAction":"REGISTER","player":"alice"}
+
+POST /v1/devices/register as "alice"@"default" {"chainId":1,"address":"0xa1","share":"alice-primary"}
+=> 200 application/json
+{"account":"{uuid-2}","accountType":"","address":"0xa1","chainId":1,"device":"{uuid-1}","deviceId":"{uuid-1}","ownerAddress":"","share":"","signer":"sig_{uuid-3}"}
+
+POST /v1/devices/init as "alice"@"default" {"chainId":1}
+=> 200 application/json
+{"embedded":{"address":"0xa1","chainId":1,"share":"alice-primary"},"nextAction":"RECOVER","player":"alice"}
+
+POST /v1/devices/register as "alice"@"default" {"chainId":1,"address":"0xa1","share":"alice-secondary"}
+=> 200 application/json
+{"account":"{uuid-2}","accountType":"","address":"0xa1","chainId":1,"device":"{uuid-4}","deviceId":"{uuid-4}","ownerAddress":"","share":"","signer":""}
+
+POST /v1/devices/register as "alice"@"default" {"chainId":2,"address":"0xa2","share":"alice-chain2","signerUuid":"{uuid-5}"}
+=> 200 application/json
+{"account":"{uuid-7}","accountType":"","address":"0xa2","chainId":2,"device":"{uuid-6}","deviceId":"{uuid-6}","ownerAddress":"","share":"","signer":"sig_{uuid-5}"}
+
+POST /v1/devices/register as "alice"@"default" {"chainId":3,"address":"0xa3","share":"s","signerUuid":"{uuid-5}"}
+=> 500 text/plain; charset=utf-8
+failed to save signer
+
+POST /v1/devices/register as "bob"@"default" {"chainId":1,"address":"0xa1","share":"squat"}
+=> 500 text/plain; charset=utf-8
+failed to save account
+
+GET /v1/devices as "alice"@"default" 
+=> 200 application/json
+{"data":[{"address":"0xa1","createdAt":"{time}","id":"{uuid-1}","isPrimary":true,"object":"device","share":""},{"address":"0xa1","createdAt":"{time}","id":"{uuid-4}","isPrimary":false,"object":"device","share":""},{"address":"0xa2","createdAt":"{time}","id":"{uuid-6}","isPrimary":true,"object":"device","share":""}],"end":2,"object":"list","start":0,"total":3,"url":"/v1/devices"}
+
+GET /v1/devices?limit=-5 as "alice"@"default" 
+=> 200 application/json
+{"data":[{"address":"0xa1","createdAt":"{time}","id":"{uuid-1}","isPrimary":true,"object":"device","share":""},{"address":"0xa1","createdAt":"{time}","id":"{uuid-4}","isPrimary":false,"object":"device","share":""},{"address":"0xa2","createdAt":"{time}","id":"{uuid-6}","isPrimary":true,"object":"device","share":""}],"end":2,"object":"list","start":0,"total":3,"url":"/v1/devices"}
+
+POST /v1/devices/register as "frank"@"default" {"chainId":1,"address":"0xf1","share":"frank-primary"}
+=> 200 application/json
+{"account":"{uuid-9}","accountType":"","address":"0xf1","chainId":1,"device":"{uuid-8}","deviceId":"{uuid-8}","ownerAddress":"","share":"","signer":"sig_{uuid-10}"}
+
+GET /v1/devices/primary as "frank"@"default" 
+=> 200 application/json
+{"address":"0xf1","createdAt":"{time}","id":"{uuid-8}","isPrimary":true,"object":"device","share":"frank-primary"}
+
+GET /v1/devices?limit=1 as "frank"@"default" 
+=> 200 application/json
+{"data":[{"address":"0xf1","createdAt":"{time}","id":"{uuid-8}","isPrimary":true,"object":"device","share":""}],"end":0,"object":"list","start":0,"total":1,"url":"/v1/devices"}
+
+GET /v1/devices/{uuid-1} as "alice"@"default" 
+=> 200 application/json
+{"address":"","createdAt":"{time}","id":"{uuid-1}","isPrimary":true,"object":"device","share":"alice-primary"}
+
+GET /v1/devices/{uuid-1} as "bob"@"default" 
+=> 404 text/plain; charset=utf-8
+device not found
+
+GET /v1/devices/{uuid-1} as "alice"@"google" 
+=> 404 text/plain; charset=utf-8
+device not found
+
+GET /v1/devices/does-not-exist as "alice"@"default" 
+=> 404 text/plain; charset=utf-8
+device not found
+
+GET /v1/devices/primary as "nobody"@"default" 
+=> 400 text/plain; charset=utf-8
+resource not found
+
+GET /v1/devices as "nobody"@"default" 
+=> 200 application/json
+{"data":[],"end":-1,"object":"list","start":0,"total":0,"url":"/v1/devices"}
+
+POST /v1/devices as "alice"@"default" {"accountId":"{uuid-2}","address":"0xa1","chainId":1,"share":"alice-third"}
+=> 201 application/json
+{"address":"0xa1","createdAt":"{time}","id":"{uuid-11}","isPrimary":false,"object":"device","share":""}
+
+POST /v1/devices as "bob"@"default" {"accountId":"{uuid-2}","address":"0xa1","chainId":1,"share":"not-mine"}
+=> 400 text/plain; charset=utf-8
+resource not found
+
+PUT /v1/devices as "alice"@"default" {}
+=> 404 text/plain; charset=utf-8
+404 page not found
+
+DELETE /v1/devices/{uuid-1} as "alice"@"default" 
+=> 405 text/plain; charset=utf-8
+method not allowed
+
+POST /v2/devices/create as "bob"@"default" {"accountType":"Externally Owned Account","chainType":"EVM","chainId":80002,"address":"0xb1","share":"bob-primary"}
+=> 200 application/json
+{"account":"{uuid-13}","accountType":"Externally Owned Account","address":"0xb1","chainId":80002,"device":"{uuid-12}","deviceId":"{uuid-12}","ownerAddress":"0xb1","share":"","signer":"sig_{uuid-14}"}
+
+POST /v2/devices/create as "carol"@"default" {"chainId":80002,"address":"0xb1","share":"squat"}
+=> 409 text/plain; charset=utf-8
+resource already exists
+
+POST /v2/devices/create as "bob"@"default" {"chainId":80002,"address":"0xb2","share":"bob-second","signerUuid":"{uuid-15}"}
+=> 200 application/json
+{"account":"{uuid-17}","accountType":"Externally Owned Account","address":"0xb2","chainId":80002,"device":"{uuid-16}","deviceId":"{uuid-16}","ownerAddress":"0xb2","share":"","signer":"sig_{uuid-15}"}
+
+POST /v2/devices/create as "bob"@"default" {"chainId":80002,"address":"0xb3","share":"s","signerUuid":"{uuid-15}"}
+=> 500 text/plain; charset=utf-8
+failed to create a signer
+
+GET /v2/accounts as "bob"@"default" 
+=> 200 application/json
+{"data":[{"address":"0xb1","chainId":80002,"id":"{uuid-13}","signerId":"{uuid-14}","username":"bob"},{"address":"0xb2","chainId":80002,"id":"{uuid-17}","signerId":"{uuid-15}","username":"bob"}],"end":1,"object":"list","start":0,"total":2,"url":"/v2/accounts"}
+
+GET /v2/accounts?limit=1000 as "bob"@"default" 
+=> 200 application/json
+{"data":[{"address":"0xb1","chainId":80002,"id":"{uuid-13}","signerId":"{uuid-14}","username":"bob"},{"address":"0xb2","chainId":80002,"id":"{uuid-17}","signerId":"{uuid-15}","username":"bob"}],"end":1,"object":"list","start":0,"total":2,"url":"/v2/accounts"}
+
+GET /v2/accounts as "carol"@"default" 
+=> 200 application/json
+{"data":[],"end":-1,"object":"list","start":0,"total":0,"url":"/v2/accounts"}
+
+GET /v2/accounts/signer?address=0xb1 as "bob"@"default" 
+=> 200 application/json
+{"id":"{uuid-14}"}
+
+GET /v2/accounts/signer?address=0xb1 as "carol"@"default" 
+=> 400 text/plain; charset=utf-8
+resource not found
+
+GET /v2/accounts/signer as "bob"@"default" 
+=> 400 text/plain; charset=utf-8
+missed address parameter
+
+POST /v2/devices/recover as "bob"@"default" {"account":"{uuid-13}"}
+=> 200 application/json
+{"account":"{uuid-13}","id":"{uuid-12}","isPrimary":true,"share":"bob-primary","signer":"sig_{uuid-14}","signerAddress":"0xb1","user":"bob"}
+
+POST /v2/devices/recover as "carol"@"default" {"account":"{uuid-13}"}
+=> 400 text/plain; charset=utf-8
+resource not found
+
+POST /v2/devices/register as "bob"@"default" {"account":"{uuid-13}","share":"bob-device-2"}
+=> 200 application/json
+{"account":"{uuid-13}","accountType":"Externally Owned Account","address":"0xb1","chainId":80002,"device":"{uuid-18}","deviceId":"{uuid-18}","ownerAddress":"0xb1","share":"","signer":"{uuid-14}"}
+
+POST /v2/devices/register as "carol"@"default" {"account":"{uuid-13}","share":"not-mine"}
+=> 400 text/plain; charset=utf-8
+resource not found
+
+POST /v2/accounts/import-share as "dave"@"default" {"address":"0xd1","share":"dave-share","chainId":80002,"userId":"legacy-dave","wallet":"w1","custody":"User"}
+=> 201 application/json
+{"address":"0xd1","id":"{uuid-19}","signerId":"{uuid-20}","wallet":"w1"}
+
+POST /v2/accounts/import-share as "dave"@"default" {"id":"acc-dave-2","address":"0xd2","share":"s","userId":"legacy-dave","signerId":"sig_{uuid-21}"}
+=> 201 application/json
+{"address":"0xd2","id":"acc-dave-2","signerId":"{uuid-21}","wallet":""}
+
+POST /v2/accounts/import-share as "dave"@"default" {"address":"0xsmart","ownerAddress":"0xd3","share":"s","userId":"legacy-dave","smartAccount":{"implementationType":"x","active":true}}
+=> 201 application/json
+{"address":"0xd3","id":"{uuid-22}","signerId":"{uuid-23}","wallet":""}
+
+POST /v2/accounts/import-share as "dave"@"default" {"address":"0xsmart2","share":"s","userId":"legacy-dave","smartAccount":{"implementationType":"x"}}
+=> 400 text/plain; charset=utf-8
+ownerAddress is required for smart accounts
+
+POST /v2/accounts/import-share as "erin"@"default" {"address":"0xd1","share":"s","userId":"legacy-erin"}
+=> 409 text/plain; charset=utf-8
+resource already exists
+
+POST /v2/accounts/import-share as "erin"@"default" {"address":"0xsmart3","ownerAddress":"0xd3","share":"s","userId":"u","smartAccount":{}}
+=> 409 text/plain; charset=utf-8
+resource already exists
+
+POST /v2/accounts/import-share as "erin"@"default" {"address":"0xe1","share":"s"}
+=> 400 text/plain; charset=utf-8
+address, share and userId are required
+
+POST /v2/accounts/import-share as "erin"@"default" {"address":"","share":"s","userId":"u"}
+=> 400 text/plain; charset=utf-8
+address, share and userId are required
+
+GET /v2/accounts/migrated-data?accountId=acc-dave-2 as "dave"@"default" 
+=> 200 application/json
+{"former_user":"legacy-dave","id":"acc-dave-2","wallet":""}
+
+GET /v2/accounts/migrated-data?accountId=acc-dave-2 as "erin"@"default" 
+=> 404 text/plain; charset=utf-8
+resource not found
+
+GET /v2/accounts/migrated-data?accountId={uuid-13} as "bob"@"default" 
+=> 404 text/plain; charset=utf-8
+resource not found
+
+GET /v2/accounts/migrated-data as "dave"@"default" 
+=> 400 text/plain; charset=utf-8
+accountId query parameter is required
+
+POST /v2/devices/recover as "dave"@"default" {"account":"acc-dave-2"}
+=> 200 application/json
+{"account":"acc-dave-2","id":"{uuid-24}","isPrimary":true,"share":"s","signer":"sig_{uuid-21}","signerAddress":"0xd2","user":"dave"}
+
+POST /v1/devices/init as "alice"@"default" {"chainId":
+=> 400 text/plain; charset=utf-8
+invalid request
+
+POST /v1/devices/init as "alice"@"default" {"chainId":1,"extra":true}
+=> 400 text/plain; charset=utf-8
+invalid request
+
+POST /v1/devices/init as "alice"@"default" {"chainId":"one"}
+=> 400 text/plain; charset=utf-8
+invalid request
+
+GET /v1/devices/init as "alice"@"default" 
+=> 405 text/plain; charset=utf-8
+method not allowed
+
+GET /v1/devices/register as "alice"@"default" 
+=> 405 text/plain; charset=utf-8
+method not allowed
+
+GET /v2/devices/create as "alice"@"default" 
+=> 405 text/plain; charset=utf-8
+method not allowed
+
+GET /v2/devices/recover as "alice"@"default" 
+=> 405 text/plain; charset=utf-8
+method not allowed
+
+GET /v2/devices/register as "alice"@"default" 
+=> 405 text/plain; charset=utf-8
+method not allowed
+
+GET /v2/accounts/import-share as "alice"@"default" 
+=> 405 text/plain; charset=utf-8
+method not allowed
+
+POST /v2/accounts as "alice"@"default" {}
+=> 405 text/plain; charset=utf-8
+method not allowed
+
+POST /v2/accounts/signer?address=0xb1 as "alice"@"default" {}
+=> 405 text/plain; charset=utf-8
+method not allowed
+
+POST /v2/accounts/migrated-data?accountId=x as "alice"@"default" {}
+=> 405 text/plain; charset=utf-8
+method not allowed
+
+GET /v2/accounts as ""@"" 
+=> 401 
+{"error":"unauthorized"}
+
+POST /v1/devices/init as ""@"" {"chainId":1}
+=> 401 
+{"error":"unauthorized"}
+
+GET /v3/unknown as "alice"@"default" 
+=> 404 text/plain; charset=utf-8
+404 page not found
+
+GET / as "alice"@"default" 
+=> 404 text/plain; charset=utf-8
+404 page not found
+

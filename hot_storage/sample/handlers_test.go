@@ -11,6 +11,7 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // setupHandlerTest points the package's db at an in-memory sqlite instance
@@ -20,7 +21,7 @@ func setupHandlerTest(t *testing.T) {
 	withTestKey(t)
 
 	original := db
-	tdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	tdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("failed to open sqlite: %v", err)
 	}
