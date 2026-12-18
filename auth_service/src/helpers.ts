@@ -35,3 +35,18 @@ export function resolveClientIp(
 export function isOriginAllowed(origin: string | undefined, allowed: string[]): boolean {
   return origin !== undefined && origin !== "" && allowed.includes(origin);
 }
+
+export function postgresDsn(db: {
+  host: string;
+  port: string;
+  database: string;
+  user: string;
+  password: string;
+  sslmode: string;
+}): string {
+  const e = encodeURIComponent;
+  return (
+    `postgres://${e(db.user)}:${e(db.password)}@${db.host}:${db.port}` +
+    `/${e(db.database)}?sslmode=${e(db.sslmode)}`
+  );
+}

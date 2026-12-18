@@ -1,5 +1,5 @@
 import { getMigrations } from "better-auth/db/migration";
-import { auth, databasePool } from "./server";
+import { auth, databasePool } from "./auth";
 
 async function migrate(): Promise<void> {
   const { runMigrations, toBeAdded, toBeCreated } = await getMigrations(auth.options);

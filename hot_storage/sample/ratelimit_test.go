@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,7 +11,7 @@ func serveAs(t *testing.T, h http.Handler, userId string) int {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodGet, "/v2/accounts", nil)
 	if userId != "" {
-		r = r.WithContext(context.WithValue(r.Context(), fieldUserId, userId))
+		r = withIdentity(r, identity{userID: userId, provider: authProviderDefault})
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)

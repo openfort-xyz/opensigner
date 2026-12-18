@@ -15,11 +15,9 @@ type NextAction struct {
 }
 
 type Embedded struct {
-	Share        *string `json:"share,omitempty"`
-	OwnerAddress *string `json:"ownerAddress,omitempty"`
-	Address      *string `json:"address,omitempty"`
-	ChainID      int64   `json:"chainId"`
-	DeviceID     *string `json:"deviceId,omitempty"`
+	Share   *string `json:"share,omitempty"`
+	Address *string `json:"address,omitempty"`
+	ChainID int64   `json:"chainId"`
 }
 
 type RegisterEmbeddedRequest struct {
@@ -27,10 +25,6 @@ type RegisterEmbeddedRequest struct {
 	Address    string  `json:"address"`
 	Share      string  `json:"share"`
 	SignerUuid *string `json:"signerUuid"`
-}
-
-type ExportedEmbeddedRequest struct {
-	Address string `json:"address"`
 }
 
 type EmbeddedResponse struct {
@@ -57,7 +51,7 @@ type Device struct {
 	ID        string `gorm:"primaryKey" json:"id"`
 	Share     string `json:"share"`
 	IsPrimary bool   `json:"isPrimary"`
-	SignerId  string `json:"signerId"`
+	SignerId  string `gorm:"index" json:"signerId"`
 }
 
 type Signer struct {
@@ -69,9 +63,9 @@ type Account struct {
 	gorm.Model
 	ID           string `gorm:"primaryKey" json:"id"`
 	Address      string `gorm:"uniqueIndex:idx_account_address" json:"address"`
-	Username     string `json:"username"` // also referred as userId in the code
+	Username     string `gorm:"index:idx_accounts_owner,priority:1" json:"username"` // also referred as userId in the code
 	ChainId      int64  `json:"chainId"`
-	AuthProvider string `json:"auth_provider"`
+	AuthProvider string `gorm:"index:idx_accounts_owner,priority:2" json:"auth_provider"`
 	SignerId     string `json:"signerId"`
 }
 
@@ -98,34 +92,28 @@ type DeviceResponse struct {
 	IsPrimary bool   `json:"isPrimary"`
 }
 
-type DeviceListResponse struct {
-	Object string           `json:"object"`
-	URL    string           `json:"url"`
-	Data   []DeviceResponse `json:"data"`
-	Start  int              `json:"start"`
-	End    int              `json:"end"`
-	Total  int              `json:"total"`
+// ListResponse is the envelope of every list endpoint. Lists are not paged, so
+// Start, End and Total describe the returned slice.
+type ListResponse[T any] struct {
+	Object string `json:"object"`
+	URL    string `json:"url"`
+	Data   []T    `json:"data"`
+	Start  int    `json:"start"`
+	End    int    `json:"end"`
+	Total  int    `json:"total"`
+}
+
+func newList[T any](url string, data []T) ListResponse[T] {
+	return ListResponse[T]{Object: "list", URL: url, Data: data, End: len(data) - 1, Total: len(data)}
 }
 
 type AccountResponse struct {
-	ID       string `gorm:"primaryKey" json:"id"`
+	ID       string `json:"id"`
 	Address  string `json:"address"`
 	Username string `json:"username"`
 	ChainId  int64  `json:"chainId"`
 	SignerId string `json:"signerId"`
 }
-
-type AccountListResponse struct {
-	Object string            `json:"object"`
-	URL    string            `json:"url"`
-	Data   []AccountResponse `json:"data"`
-	Start  int               `json:"start"`
-	End    int               `json:"end"`
-	Total  int               `json:"total"`
-}
-
-type CreateDeviceResponse = DeviceResponse
-type GetDeviceResponse = DeviceResponse
 
 type CreateEmbeddedRequestV2 struct {
 	AccountType string  `json:"accountType"`

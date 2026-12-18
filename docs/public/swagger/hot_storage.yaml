@@ -269,6 +269,8 @@ paths:
                 $ref: '#/components/schemas/EmbeddedResponse'
         '401':
           description: Error response - Unauthorized
+        '409':
+          description: An account already exists at the given address.
         '415':
           description: Unsupported Media Type - a request with a body must use Content-Type application/json.
         '429':
@@ -513,6 +515,8 @@ paths:
                 $ref: '#/components/schemas/EmbeddedResponse'
         '401':
           description: Error response - Unauthorized
+        '409':
+          description: An account already exists at the given address.
         '415':
           description: Unsupported Media Type - a request with a body must use Content-Type application/json.
         '429':
@@ -615,8 +619,8 @@ paths:
                   description: The encrypted share data.
                   example: "7d526b7e99fbf52850a183..."
       responses:
-        '200':
-          description: Successful response.
+        '201':
+          description: The device was created.
           content:
             application/json:
               schema:

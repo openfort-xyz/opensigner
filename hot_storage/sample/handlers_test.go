@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +10,7 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // setupHandlerTest points the package's db at an in-memory sqlite instance
@@ -20,7 +20,7 @@ func setupHandlerTest(t *testing.T) {
 	withTestKey(t)
 
 	original := db
-	tdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	tdb, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("failed to open sqlite: %v", err)
 	}
@@ -34,9 +34,7 @@ func setupHandlerTest(t *testing.T) {
 }
 
 func asUser(r *http.Request, userId, provider string) *http.Request {
-	ctx := context.WithValue(r.Context(), fieldUserId, userId)
-	ctx = context.WithValue(ctx, fieldAuthProvider, provider)
-	return r.WithContext(ctx)
+	return withIdentity(r, identity{userID: userId, provider: provider})
 }
 
 func seedAccount(t *testing.T, userId, provider, address string) (Account, Device) {
@@ -107,7 +105,7 @@ func TestListAccountsIsScopedToUserAndProvider(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("list accounts got %d, want 200", w.Code)
 	}
-	var resp AccountListResponse
+	var resp ListResponse[AccountResponse]
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
@@ -193,7 +191,7 @@ func TestBareDevicesPathRoutesToList(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /v1/devices got %d, want the device list", w.Code)
 	}
-	var resp DeviceListResponse
+	var resp ListResponse[DeviceResponse]
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
@@ -271,5 +269,28 @@ func TestMigratedDataResponseHasOnlyDocumentedFields(t *testing.T) {
 	}
 	if len(got) != 3 || got["id"] != account.ID || got["wallet"] != "w1" || got["former_user"] != "legacy" {
 		t.Fatalf("got %v, want exactly id, wallet and former_user", got)
+	}
+}
+
+// An account whose primary device row is gone keeps the statuses each route
+// documents: 404 for the device lookup, 400 for recovery.
+func TestMissingPrimaryDeviceStatuses(t *testing.T) {
+	setupHandlerTest(t)
+	account, device := seedAccount(t, "alice", "default", "0xaaa8")
+	if err := db.Delete(&device).Error; err != nil {
+		t.Fatalf("delete primary device: %v", err)
+	}
+
+	w := httptest.NewRecorder()
+	apiMux().ServeHTTP(w, asUser(httptest.NewRequest(http.MethodGet, "/v1/devices/primary", nil), "alice", "default"))
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("GET /v1/devices/primary got %d, want 404", w.Code)
+	}
+
+	w = httptest.NewRecorder()
+	body := strings.NewReader(`{"account":"` + account.ID + `"}`)
+	apiMux().ServeHTTP(w, asUser(httptest.NewRequest(http.MethodPost, "/v2/devices/recover", body), "alice", "default"))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("POST /v2/devices/recover got %d, want 400", w.Code)
 	}
 }

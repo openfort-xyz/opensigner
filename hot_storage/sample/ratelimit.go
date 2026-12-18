@@ -77,13 +77,13 @@ func (rl *rateLimiter) allow(key string) bool {
 // NAT-shared client address.
 func rateLimitMiddleware(rl *rateLimiter, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		userId, ok := r.Context().Value(fieldUserId).(string)
-		if !ok || userId == "" {
+		id, ok := identityFrom(r)
+		if !ok {
 			unauthorized(w)
 			return
 		}
 
-		if !rl.allow(userId) {
+		if !rl.allow(id.userID) {
 			w.Header().Set("Retry-After", "1")
 			http.Error(w, "too many requests", http.StatusTooManyRequests)
 			return

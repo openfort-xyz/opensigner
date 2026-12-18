@@ -8,19 +8,12 @@
 <body>
 	<h1>OpenSigner Demo</h1>
 
-	<!-- Iframe -->
-	<!-- <iframe
-			id="worker-iframe"
-			src="http://localhost:7050/iframe/pk_test_63d4052c-d4eb-5e74-a3bd-7682d9c462e7"
-			style="display: none"
-		></iframe> -->
-
 	<!-- Auth -->
 	<div class="section auth-section">
 		<h2>Authentication</h2>
 		<div class="tabs">
-			<div class="tab active" onclick="showTab('login')">Login</div>
-			<div class="tab" onclick="showTab('register')">Register</div>
+			<div class="tab active" onclick="showTab(this, 'login')">Login</div>
+			<div class="tab" onclick="showTab(this, 'register')">Register</div>
 		</div>
 
 		<!-- Login -->
@@ -128,7 +121,7 @@
 	<div class="section">
 		<h2>Delete Cold Storage (Shield) Share for User</h2>
 		<div id="delete-shield-share-for-user">
-			<button onclick="deleteShieldShareForUser()" id="getShieldShareForUserBtn">
+			<button onclick="deleteShieldShareForUser()" id="deleteShieldShareForUserBtn">
 				Delete Cold Storage Share
 			</button>
 		</div>
@@ -273,14 +266,14 @@
 		</div>
 	</div>
 
-	<!-- Include Penpal for iframe communication -->
-	<script src="https://unpkg.com/penpal@^7/dist/penpal.js"></script>
+	<script src="https://unpkg.com/penpal@7.0.4/dist/penpal.js"
+		integrity="sha384-oEB6t7c4gUsDMiguFrjLe46mQ0j36AqgfngN1xumOXq1ZjuXCVJPZhGwo+gYVcmb"
+		crossorigin="anonymous"></script>
 	<!-- Include the Openfort client -->
 	<script src="keys-client.js"></script>
 
 	<script>
 		const IFRAME_SERVER = "http://localhost:7050/index.html?debug=true";
-		const SAMPLE_URL = "http://localhost:7051";
 		const AUTH_SERVER = "http://localhost:7052";
 		const HOT_STORAGE_SERVER = "http://localhost:7054";
 		const COLD_STORAGE_SERVER = "http://localhost:7053";
@@ -431,7 +424,6 @@
 		let openfortClient = null;
 		let userId = null;
 		let iframeConnection = null;
-		// let iframeRemote = null;
 
 		async function deleteShieldShareForUser() {
 			if (!shieldProjectId || !shieldProjectApiKey || !shieldProjectApiSecret) {
@@ -702,22 +694,22 @@
 			showStatus(`Encryption key commit did not complete (${committed.data.message || committed.status}). Press again to retry with the same new share.`, "error", "shieldRotateStatus");
 		}
 
-		function showTab(tabName) {
+		function showTab(tab, tabName) {
 			// Hide all tab contents
 			document.querySelectorAll(".tab-content").forEach((content) => {
 				content.classList.remove("active");
 			});
 
 			// Remove active class from all tabs
-			document.querySelectorAll(".tab").forEach((tab) => {
-				tab.classList.remove("active");
+			document.querySelectorAll(".tab").forEach((other) => {
+				other.classList.remove("active");
 			});
 
 			// Show selected tab content
 			document.getElementById(tabName).classList.add("active");
 
 			// Add active class to clicked tab
-			event.target.classList.add("active");
+			tab.classList.add("active");
 		}
 
 		function showStatus(message, type = "success", statusDivId = "authStatus") {
@@ -836,6 +828,17 @@
 			}
 		}
 
+		const JWT_BUTTON_IDS = [
+			"initBtn", "listBtn", "listAccountsBtn", "primaryBtn", "registerBtn",
+			"signIframeBtn", "createIframeBtn", "recoverIframeBtn", "registerPasskeyBtn",
+		];
+
+		function setJwtButtonsDisabled(disabled) {
+			for (const id of JWT_BUTTON_IDS) {
+				document.getElementById(id).disabled = disabled;
+			}
+		}
+
 		async function getJWT() {
 			if (!authToken) {
 				showStatus("Please login first", "error");
@@ -860,19 +863,7 @@
 					showStatus("JWT token obtained successfully!");
 					log("JWT token obtained for storage calls");
 
-					// Enable API buttons
-					document.getElementById("initBtn").disabled = false;
-					document.getElementById("listBtn").disabled = false;
-					document.getElementById("listAccountsBtn").disabled = false;
-					document.getElementById("primaryBtn").disabled = false;
-					document.getElementById("registerBtn").disabled = false;
-
-					// Enable iframe buttons as well
-					document.getElementById("signIframeBtn").disabled = false;
-					document.getElementById("createIframeBtn").disabled = false;
-					document.getElementById("recoverIframeBtn").disabled = false;
-					document.getElementById("registerPasskeyBtn").disabled = false;
-
+					setJwtButtonsDisabled(false);
 				} else {
 					showStatus(
 						`JWT error: ${data.message || "Unknown error"}`,
@@ -908,15 +899,7 @@
 
 			document.getElementById("getJwtBtn").style.display = "none";
 			document.getElementById("logoutBtn").style.display = "none";
-			document.getElementById("initBtn").disabled = true;
-			document.getElementById("listBtn").disabled = true;
-			document.getElementById("listAccountsBtn").disabled = true;
-			document.getElementById("primaryBtn").disabled = true;
-			document.getElementById("registerBtn").disabled = true;
-			document.getElementById("signIframeBtn").disabled = true;
-			document.getElementById("createIframeBtn").disabled = true;
-			document.getElementById("recoverIframeBtn").disabled = true;
-			document.getElementById("registerPasskeyBtn").disabled = true;
+			setJwtButtonsDisabled(true);
 
 			if (signOutError) {
 				showStatus(`Logged out locally; sign-out failed: ${signOutError}`, "error");
@@ -941,14 +924,7 @@
 			}
 
 			try {
-				// Use JWT token as the access token
-				openfortClient = new Openfort(
-					publishableKey,
-					jwtToken,
-					undefined,
-					undefined,
-					HOT_STORAGE_SERVER,
-				);
+				openfortClient = new Openfort(jwtToken, HOT_STORAGE_SERVER);
 				log("Openfort client initialized successfully");
 				log(
 					`Using publishable key: ${publishableKey.substring(0, 10)}...`,
@@ -992,10 +968,7 @@
 
 			try {
 				log("Calling list devices...");
-				const result = await openfortClient._makeRequest(
-					"GET",
-					"/v1/devices",
-				);
+				const result = await openfortClient.listDevices();
 				log(
 					"list devices result: " +
 					JSON.stringify(result, null, 2),
@@ -1013,10 +986,7 @@
 
 			try {
 				log("Calling list accounts...");
-				const result = await openfortClient._makeRequest(
-					"GET",
-					"/v2/accounts",
-				);
+				const result = await openfortClient.listAccounts();
 				log(
 					"list accounts result: " +
 					JSON.stringify(result, null, 2),
@@ -1034,10 +1004,7 @@
 
 			try {
 				log("Calling get primary device...");
-				const result = await openfortClient._makeRequest(
-					"GET",
-					"/v1/devices/primary",
-				);
+				const result = await openfortClient.getPrimaryDevice();
 				log(
 					"primary device result: " +
 					JSON.stringify(result, null, 2),
@@ -1104,31 +1071,11 @@
 			const iframe = document.getElementById(WORKER_IFRAME);
 			const messenger = new Penpal.WindowMessenger({
 				remoteWindow: iframe.contentWindow,
-				allowedOrigins: ["*"],
+				allowedOrigins: [new URL(IFRAME_SERVER).origin],
 			});
 			const conn = Penpal.connect({
 				messenger: messenger,
 				timeout: 5000,
-				methods: {
-					sign: async (request) => {
-						return await window.sign(request);
-					},
-					updateAuthentication: async (request) => {
-						return await window.updateAuthentication(request);
-					},
-					logout: async (request) => {
-						return await window.logout(request);
-					},
-					export: async (request) => {
-						return await window.export(request);
-					},
-					setRecoveryMethod: async (request) => {
-						return await window.setRecoveryMethod(request);
-					},
-					getCurrentDevice: async (request) => {
-						return await window.getCurrentDevice(request);
-					}
-				}
 			});
 			iframeConnection = await conn.promise;
 			log("iFrame connection established");
@@ -1154,8 +1101,6 @@
 				const request = {
 					uuid: generateUUID(),
 					message: encodedMessage,
-					// requireArrayify: false,
-					// requireHash: false,
 					requestConfiguration: {
 						token: jwtToken,
 						thirdPartyProvider: null,
@@ -1242,7 +1187,6 @@
 					chainId,
 					publishableKey: jwtToken, // TODO: should Hot Storage check this field instead of Authorization?
 					accessToken: jwtToken,
-					chainId: chainId,
 					userEntropy: "TODO",
 					projectEntropy: "TODO",
 					playerID: userId,

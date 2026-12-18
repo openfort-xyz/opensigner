@@ -1,6 +1,12 @@
+x-unprivileged: &unprivileged
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
 services:
   postgres:
-    image: postgres:16
+    image: postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
     container_name: ofpostgres
     environment:
       POSTGRES_DB: postgres
@@ -8,14 +14,14 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
     volumes:
       - of_postgres_data:/var/lib/postgresql/data
-      - ./postgres/init.sql:/docker-entrypoint-initdb.d/create_database.sql
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/create_database.sql:ro
     networks:
       - backend_network
     expose:
       - "5432"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d postgres"]
       interval: 5s
       timeout: 4s
       retries: 10
@@ -23,7 +29,7 @@ services:
   iframe:
     container_name: iframe
     volumes:
-      - ./iframe/iframe_nginx.conf:/etc/nginx/conf.d/default.conf
+      - ./iframe/iframe_nginx.conf:/etc/nginx/conf.d/default.conf:ro
     # Pinned by digest. This component reconstructs private keys in the
     # browser, so the exact build in use must be reproducible and explicit.
     image: ${IFRAME_IMAGE:-ghcr.io/openfort-xyz/iframe@sha256:2792fc965a6ad4259f764e46a1d2c4a58a1cff820e10e437e0c653ac51a4c1c9}
@@ -42,6 +48,7 @@ services:
     restart: unless-stopped
 
   iframe-sample:
+    <<: *unprivileged
     container_name: iframe-sample
     build:
       context: ./iframe/sample
@@ -65,6 +72,7 @@ services:
     restart: unless-stopped
 
   auth_migrate:
+    <<: *unprivileged
     container_name: authmigrate
     build:
       context: ./auth_service
@@ -88,6 +96,7 @@ services:
     restart: "no"
 
   auth_service:
+    <<: *unprivileged
     container_name: authservice
     build:
       context: ./auth_service
@@ -132,7 +141,7 @@ services:
   cold_storage:
     container_name: coldstorage
     platform: linux/amd64
-    image: ghcr.io/openfort-xyz/shield:v0.5.5
+    image: ghcr.io/openfort-xyz/shield:v0.5.5@sha256:0795cf73c7fe3b10819dd2a7fe971e0407be9792c28c730a72d5ab38f3d3c476
     command: server
     depends_on:
       postgres:
@@ -161,6 +170,7 @@ services:
     restart: unless-stopped
 
   hot_storage:
+    <<: *unprivileged
     container_name: hotstorage
     build:
       context: ./hot_storage
@@ -211,8 +221,6 @@ services:
     build:
       context: ./docs
       dockerfile: Dockerfile
-      secrets:
-        - node_auth_token
     image: openfort/keys-docs:latest
     networks:
       - frontend_network
@@ -238,10 +246,6 @@ networks:
   backend_network:
     driver: bridge
     internal: true
-
-secrets:
-  node_auth_token:
-    environment: NODE_AUTH_TOKEN
 
 volumes:
   of_postgres_data:

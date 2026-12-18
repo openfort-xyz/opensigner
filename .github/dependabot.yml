@@ -24,6 +24,14 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
 
+  # newman, which runs the API end-to-end job, and its advisory overrides.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
   - package-ecosystem: gomod
     directory: /hot_storage/sample
     schedule:
