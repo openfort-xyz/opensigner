@@ -14,10 +14,6 @@ class Openfort {
     this._hotStorageURL = hotStorageURL;
   }
 
-  setAccessToken(token) {
-    this._accessToken = token;
-  }
-
   _getAuthHeaders(requestId = null) {
     const headers = {
       "Content-Type": "application/json",
@@ -92,42 +88,6 @@ class Openfort {
         address,
         share,
       },
-      requestId,
-    );
-  }
-
-  async getDevice(deviceID, requestId = null) {
-    return await this._makeRequest(
-      "GET",
-      `/v1/devices/${deviceID}`,
-      null,
-      requestId,
-    );
-  }
-
-  // V2 API methods
-  async listAccounts(chainType = null, requestId = null) {
-    let endpoint = "/v2/accounts";
-    if (chainType) {
-      endpoint += `?chainType=${encodeURIComponent(chainType)}`;
-    }
-    return await this._makeRequest("GET", endpoint, null, requestId);
-  }
-
-  async getShamirDevice(deviceId, requestId = null) {
-    return await this._makeRequest(
-      "GET",
-      `/v1/devices/${deviceId}`,
-      null,
-      requestId,
-    );
-  }
-
-  async createShamirDevice(deviceData, requestId = null) {
-    return await this._makeRequest(
-      "POST",
-      `/v1/devices/register`,
-      deviceData,
       requestId,
     );
   }

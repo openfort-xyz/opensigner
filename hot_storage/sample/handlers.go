@@ -962,7 +962,7 @@ func handleCreateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := CreateDeviceResponse{
+	resp := DeviceResponse{
 		ID:        device.ID,
 		Object:    "device",
 		CreatedAt: device.CreatedAt.Unix(),

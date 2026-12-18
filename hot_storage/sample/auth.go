@@ -16,7 +16,6 @@ const (
 
 	authProviderDefault = "default"
 	authProviderGoogle  = "google"
-	authProviderPlayFab = "playfab"
 
 	authProviderGoogleUrl    = "https://www.googleapis.com/oauth2/v3/certs"
 	authProviderGoogleIssuer = "https://accounts.google.com"
@@ -66,8 +65,6 @@ func validateThirdPartyAuth(token string, authProvider string) (string, error) {
 			return "", errors.New("google auth provider is not configured")
 		}
 		return validate(token, authProviderGoogleUrl, authProviderGoogleIssuer, googleAudience)
-	case authProviderPlayFab:
-		return "", errors.New("playfab third party authentication is unimplemented")
 	default:
 		return "", errors.New("unsupported auth provider")
 	}

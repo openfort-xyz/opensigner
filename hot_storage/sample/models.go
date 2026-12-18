@@ -15,11 +15,9 @@ type NextAction struct {
 }
 
 type Embedded struct {
-	Share        *string `json:"share,omitempty"`
-	OwnerAddress *string `json:"ownerAddress,omitempty"`
-	Address      *string `json:"address,omitempty"`
-	ChainID      int64   `json:"chainId"`
-	DeviceID     *string `json:"deviceId,omitempty"`
+	Share   *string `json:"share,omitempty"`
+	Address *string `json:"address,omitempty"`
+	ChainID int64   `json:"chainId"`
 }
 
 type RegisterEmbeddedRequest struct {
@@ -27,10 +25,6 @@ type RegisterEmbeddedRequest struct {
 	Address    string  `json:"address"`
 	Share      string  `json:"share"`
 	SignerUuid *string `json:"signerUuid"`
-}
-
-type ExportedEmbeddedRequest struct {
-	Address string `json:"address"`
 }
 
 type EmbeddedResponse struct {
@@ -108,7 +102,7 @@ type DeviceListResponse struct {
 }
 
 type AccountResponse struct {
-	ID       string `gorm:"primaryKey" json:"id"`
+	ID       string `json:"id"`
 	Address  string `json:"address"`
 	Username string `json:"username"`
 	ChainId  int64  `json:"chainId"`
@@ -123,9 +117,6 @@ type AccountListResponse struct {
 	End    int               `json:"end"`
 	Total  int               `json:"total"`
 }
-
-type CreateDeviceResponse = DeviceResponse
-type GetDeviceResponse = DeviceResponse
 
 type CreateEmbeddedRequestV2 struct {
 	AccountType string  `json:"accountType"`

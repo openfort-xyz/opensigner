@@ -8,13 +8,6 @@
 <body>
 	<h1>OpenSigner Demo</h1>
 
-	<!-- Iframe -->
-	<!-- <iframe
-			id="worker-iframe"
-			src="http://localhost:7050/iframe/pk_test_63d4052c-d4eb-5e74-a3bd-7682d9c462e7"
-			style="display: none"
-		></iframe> -->
-
 	<!-- Auth -->
 	<div class="section auth-section">
 		<h2>Authentication</h2>
@@ -128,7 +121,7 @@
 	<div class="section">
 		<h2>Delete Cold Storage (Shield) Share for User</h2>
 		<div id="delete-shield-share-for-user">
-			<button onclick="deleteShieldShareForUser()" id="getShieldShareForUserBtn">
+			<button onclick="deleteShieldShareForUser()" id="deleteShieldShareForUserBtn">
 				Delete Cold Storage Share
 			</button>
 		</div>
@@ -280,7 +273,6 @@
 
 	<script>
 		const IFRAME_SERVER = "http://localhost:7050/index.html?debug=true";
-		const SAMPLE_URL = "http://localhost:7051";
 		const AUTH_SERVER = "http://localhost:7052";
 		const HOT_STORAGE_SERVER = "http://localhost:7054";
 		const COLD_STORAGE_SERVER = "http://localhost:7053";
@@ -431,7 +423,6 @@
 		let openfortClient = null;
 		let userId = null;
 		let iframeConnection = null;
-		// let iframeRemote = null;
 
 		async function deleteShieldShareForUser() {
 			if (!shieldProjectId || !shieldProjectApiKey || !shieldProjectApiSecret) {
@@ -1154,8 +1145,6 @@
 				const request = {
 					uuid: generateUUID(),
 					message: encodedMessage,
-					// requireArrayify: false,
-					// requireHash: false,
 					requestConfiguration: {
 						token: jwtToken,
 						thirdPartyProvider: null,
@@ -1242,7 +1231,6 @@
 					chainId,
 					publishableKey: jwtToken, // TODO: should Hot Storage check this field instead of Authorization?
 					accessToken: jwtToken,
-					chainId: chainId,
 					userEntropy: "TODO",
 					projectEntropy: "TODO",
 					playerID: userId,

@@ -160,8 +160,6 @@ app.get("/.well-known/jwks.json", (req: Request, res: Response) => {
   toNodeHandler(auth)(req, res);
 });
 
-app.use(express.json());
-
 // Origin validation endpoint for nginx auth_request subrequest.
 // Nginx sends X-Request-Origin header; returns 200 if allowed, 403 if not.
 // Also returns X-Allowed-Origins header for CSP frame-ancestors.
