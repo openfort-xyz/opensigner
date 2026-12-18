@@ -81,13 +81,11 @@ app.use((req, _res, next) => {
   next();
 });
 
-const authHandler = toNodeHandler(auth);
-
-app.all("/api/auth/*splat", authHandler);
+app.all("/api/auth/*splat", toNodeHandler(auth));
 
 app.get("/.well-known/jwks.json", (req: Request, res: Response) => {
   req.url = "/api/auth/jwks";
-  authHandler(req, res);
+  toNodeHandler(auth)(req, res);
 });
 
 // Origin validation endpoint for nginx auth_request subrequest.
