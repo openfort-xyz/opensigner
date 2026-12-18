@@ -51,7 +51,7 @@ type Device struct {
 	ID        string `gorm:"primaryKey" json:"id"`
 	Share     string `json:"share"`
 	IsPrimary bool   `json:"isPrimary"`
-	SignerId  string `json:"signerId"`
+	SignerId  string `gorm:"index" json:"signerId"`
 }
 
 type Signer struct {
@@ -63,9 +63,9 @@ type Account struct {
 	gorm.Model
 	ID           string `gorm:"primaryKey" json:"id"`
 	Address      string `gorm:"uniqueIndex:idx_account_address" json:"address"`
-	Username     string `json:"username"` // also referred as userId in the code
+	Username     string `gorm:"index:idx_accounts_owner,priority:1" json:"username"` // also referred as userId in the code
 	ChainId      int64  `json:"chainId"`
-	AuthProvider string `json:"auth_provider"`
+	AuthProvider string `gorm:"index:idx_accounts_owner,priority:2" json:"auth_provider"`
 	SignerId     string `json:"signerId"`
 }
 
