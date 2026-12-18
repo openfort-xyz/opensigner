@@ -59,3 +59,12 @@ func TestCORSSetsVaryOrigin(t *testing.T) {
 		t.Fatalf("got Vary %q, want Origin: cached responses must not leak across origins", got)
 	}
 }
+
+func TestSanitizeLogValue(t *testing.T) {
+	if got := sanitizeLogValue("user-123\r\nforged=true\x1b[31m"); got != "user-123forged=true[31m" {
+		t.Fatalf("got %q, want control characters and newlines stripped", got)
+	}
+	if got := sanitizeLogValue("usr_abc123"); got != "usr_abc123" {
+		t.Fatalf("got %q, want unchanged normal id", got)
+	}
+}
