@@ -266,8 +266,11 @@
 		</div>
 	</div>
 
-	<!-- Include Penpal for iframe communication -->
-	<script src="https://unpkg.com/penpal@^7/dist/penpal.js"></script>
+	<!-- Penpal for iframe communication: the version the iframe itself uses,
+	     with an integrity hash so a changed CDN file is refused. -->
+	<script src="https://unpkg.com/penpal@7.0.4/dist/penpal.js"
+		integrity="sha384-oEB6t7c4gUsDMiguFrjLe46mQ0j36AqgfngN1xumOXq1ZjuXCVJPZhGwo+gYVcmb"
+		crossorigin="anonymous"></script>
 	<!-- Include the Openfort client -->
 	<script src="keys-client.js"></script>
 
@@ -1093,33 +1096,15 @@
 
 		async function connectToIframe() {
 			const iframe = document.getElementById(WORKER_IFRAME);
+			// Only the iframe's own origin may answer: the requests sent over
+			// this channel carry the user's JWT and the Shield credentials.
 			const messenger = new Penpal.WindowMessenger({
 				remoteWindow: iframe.contentWindow,
-				allowedOrigins: ["*"],
+				allowedOrigins: [new URL(IFRAME_SERVER).origin],
 			});
 			const conn = Penpal.connect({
 				messenger: messenger,
 				timeout: 5000,
-				methods: {
-					sign: async (request) => {
-						return await window.sign(request);
-					},
-					updateAuthentication: async (request) => {
-						return await window.updateAuthentication(request);
-					},
-					logout: async (request) => {
-						return await window.logout(request);
-					},
-					export: async (request) => {
-						return await window.export(request);
-					},
-					setRecoveryMethod: async (request) => {
-						return await window.setRecoveryMethod(request);
-					},
-					getCurrentDevice: async (request) => {
-						return await window.getCurrentDevice(request);
-					}
-				}
 			});
 			iframeConnection = await conn.promise;
 			log("iFrame connection established");
