@@ -12,8 +12,8 @@
 	<div class="section auth-section">
 		<h2>Authentication</h2>
 		<div class="tabs">
-			<div class="tab active" onclick="showTab('login')">Login</div>
-			<div class="tab" onclick="showTab('register')">Register</div>
+			<div class="tab active" onclick="showTab(this, 'login')">Login</div>
+			<div class="tab" onclick="showTab(this, 'register')">Register</div>
 		</div>
 
 		<!-- Login -->
@@ -696,22 +696,22 @@
 			showStatus(`Encryption key commit did not complete (${committed.data.message || committed.status}). Press again to retry with the same new share.`, "error", "shieldRotateStatus");
 		}
 
-		function showTab(tabName) {
+		function showTab(tab, tabName) {
 			// Hide all tab contents
 			document.querySelectorAll(".tab-content").forEach((content) => {
 				content.classList.remove("active");
 			});
 
 			// Remove active class from all tabs
-			document.querySelectorAll(".tab").forEach((tab) => {
-				tab.classList.remove("active");
+			document.querySelectorAll(".tab").forEach((other) => {
+				other.classList.remove("active");
 			});
 
 			// Show selected tab content
 			document.getElementById(tabName).classList.add("active");
 
 			// Add active class to clicked tab
-			event.target.classList.add("active");
+			tab.classList.add("active");
 		}
 
 		function showStatus(message, type = "success", statusDivId = "authStatus") {
@@ -830,6 +830,18 @@
 			}
 		}
 
+		// The hot storage and iframe actions, which all need a JWT.
+		const JWT_BUTTON_IDS = [
+			"initBtn", "listBtn", "listAccountsBtn", "primaryBtn", "registerBtn",
+			"signIframeBtn", "createIframeBtn", "recoverIframeBtn", "registerPasskeyBtn",
+		];
+
+		function setJwtButtonsDisabled(disabled) {
+			for (const id of JWT_BUTTON_IDS) {
+				document.getElementById(id).disabled = disabled;
+			}
+		}
+
 		async function getJWT() {
 			if (!authToken) {
 				showStatus("Please login first", "error");
@@ -854,19 +866,7 @@
 					showStatus("JWT token obtained successfully!");
 					log("JWT token obtained for storage calls");
 
-					// Enable API buttons
-					document.getElementById("initBtn").disabled = false;
-					document.getElementById("listBtn").disabled = false;
-					document.getElementById("listAccountsBtn").disabled = false;
-					document.getElementById("primaryBtn").disabled = false;
-					document.getElementById("registerBtn").disabled = false;
-
-					// Enable iframe buttons as well
-					document.getElementById("signIframeBtn").disabled = false;
-					document.getElementById("createIframeBtn").disabled = false;
-					document.getElementById("recoverIframeBtn").disabled = false;
-					document.getElementById("registerPasskeyBtn").disabled = false;
-
+					setJwtButtonsDisabled(false);
 				} else {
 					showStatus(
 						`JWT error: ${data.message || "Unknown error"}`,
@@ -902,15 +902,7 @@
 
 			document.getElementById("getJwtBtn").style.display = "none";
 			document.getElementById("logoutBtn").style.display = "none";
-			document.getElementById("initBtn").disabled = true;
-			document.getElementById("listBtn").disabled = true;
-			document.getElementById("listAccountsBtn").disabled = true;
-			document.getElementById("primaryBtn").disabled = true;
-			document.getElementById("registerBtn").disabled = true;
-			document.getElementById("signIframeBtn").disabled = true;
-			document.getElementById("createIframeBtn").disabled = true;
-			document.getElementById("recoverIframeBtn").disabled = true;
-			document.getElementById("registerPasskeyBtn").disabled = true;
+			setJwtButtonsDisabled(true);
 
 			if (signOutError) {
 				showStatus(`Logged out locally; sign-out failed: ${signOutError}`, "error");
@@ -935,14 +927,7 @@
 			}
 
 			try {
-				// Use JWT token as the access token
-				openfortClient = new Openfort(
-					publishableKey,
-					jwtToken,
-					undefined,
-					undefined,
-					HOT_STORAGE_SERVER,
-				);
+				openfortClient = new Openfort(jwtToken, HOT_STORAGE_SERVER);
 				log("Openfort client initialized successfully");
 				log(
 					`Using publishable key: ${publishableKey.substring(0, 10)}...`,
@@ -986,10 +971,7 @@
 
 			try {
 				log("Calling list devices...");
-				const result = await openfortClient._makeRequest(
-					"GET",
-					"/v1/devices",
-				);
+				const result = await openfortClient.listDevices();
 				log(
 					"list devices result: " +
 					JSON.stringify(result, null, 2),
@@ -1007,10 +989,7 @@
 
 			try {
 				log("Calling list accounts...");
-				const result = await openfortClient._makeRequest(
-					"GET",
-					"/v2/accounts",
-				);
+				const result = await openfortClient.listAccounts();
 				log(
 					"list accounts result: " +
 					JSON.stringify(result, null, 2),
@@ -1028,10 +1007,7 @@
 
 			try {
 				log("Calling get primary device...");
-				const result = await openfortClient._makeRequest(
-					"GET",
-					"/v1/devices/primary",
-				);
+				const result = await openfortClient.getPrimaryDevice();
 				log(
 					"primary device result: " +
 					JSON.stringify(result, null, 2),
