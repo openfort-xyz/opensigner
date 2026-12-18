@@ -22,19 +22,10 @@ COPY . .
 RUN pnpm build
 
 # ---------------------------------------------------------------------------
-# Migration stage. The compiled migration entry point calls the migration API
-# exported by the same better-auth package that serves traffic. Keeping one
-# package version prevents a separately versioned CLI from deriving a different
-# schema than the runtime expects.
-FROM builder AS migrate
-
-ENV NODE_ENV=production
-
-ENTRYPOINT ["node", "dist/migrate.js"]
-
-# ---------------------------------------------------------------------------
-# Runtime: production dependencies only.
-FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS runtime
+# Production dependencies and the compiled output, as an unprivileged user.
+# The migration and the server both run from this stage, so they cannot differ
+# in better-auth version and neither carries the compiler or dev dependencies.
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS prod
 
 WORKDIR /app
 
@@ -53,8 +44,18 @@ ENV NODE_ENV=production
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup \
     && chown -R appuser:appgroup /app
 
-EXPOSE 3000
-
 USER appuser
+
+# ---------------------------------------------------------------------------
+# Migration: applies the schema that this build of better-auth expects.
+FROM prod AS migrate
+
+ENTRYPOINT ["node", "dist/migrate.js"]
+
+# ---------------------------------------------------------------------------
+# Runtime. Last, so a build without --target produces the server.
+FROM prod AS runtime
+
+EXPOSE 3000
 
 ENTRYPOINT ["node", "dist/server.js"]

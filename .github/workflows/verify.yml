@@ -55,10 +55,9 @@ jobs:
         working-directory: auth_service
         run: pnpm exec biome check .
 
-      # --prod scopes this to what actually ships. The migration CLI is a
-      # devDependency confined to its own build stage and never reaches the
-      # runtime image, so its advisories would otherwise fail this job for code
-      # that is not deployed.
+      # --prod scopes this to what actually ships. Dev dependencies stay in the
+      # build stage and never reach the migrate or runtime images, so their
+      # advisories would otherwise fail this job for code that is not deployed.
       - name: Audit auth_service runtime dependencies
         working-directory: auth_service
         run: pnpm audit --prod --audit-level=low
