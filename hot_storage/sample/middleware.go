@@ -9,9 +9,6 @@ import (
 	"strings"
 )
 
-// identity is the authenticated subject of a request: a user id, and the auth
-// provider that vouched for it. The same user id under another provider is a
-// different subject.
 type identity struct {
 	userID   string
 	provider string
@@ -23,8 +20,6 @@ func withIdentity(r *http.Request, id identity) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), identityKey{}, id))
 }
 
-// identityFrom returns the subject authMiddleware attached to the request. ok
-// is false when the request never passed through it.
 func identityFrom(r *http.Request) (identity, bool) {
 	id, ok := r.Context().Value(identityKey{}).(identity)
 	return id, ok && id.userID != ""
@@ -62,8 +57,6 @@ func corsMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, x-auth-provider, x-request-id, x-player-token, x-cookie-field, "+
 			"x-token-type, traceparent, x-openfort-user-id, x-openfort-chain-id, x-openfort-flow-name")
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
-		// Lets the browser reuse a preflight result instead of sending an
-		// OPTIONS request before every call.
 		w.Header().Set("Access-Control-Max-Age", "600")
 		w.Header().Set("Vary", "Origin")
 		if r.Method == "OPTIONS" {

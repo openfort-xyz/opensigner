@@ -28,10 +28,8 @@ const (
 	errConflict = "resource already exists"
 )
 
-// errAddressTaken reports that an account already holds the requested address.
 var errAddressTaken = errors.New("address already has an account")
 
-// authedHandler serves one route for an authenticated subject.
 type authedHandler func(w http.ResponseWriter, r *http.Request, id identity)
 
 // apiMux holds the authenticated route table, separate from the middleware
@@ -113,15 +111,11 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	json.NewEncoder(w).Encode(body)
 }
 
-// serverError logs the cause and answers 500 without exposing it. r.Pattern is
-// the registered route, so no caller-controlled text reaches the log.
 func serverError(w http.ResponseWriter, r *http.Request, err error) {
 	slog.Error("request failed", "route", r.Pattern, "error", err)
 	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
-// listLimit reads the limit query parameter. maxListLimit is both the cap and
-// the default.
 func listLimit(r *http.Request) int {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > maxListLimit {
@@ -130,20 +124,15 @@ func listLimit(r *http.Request) int {
 	return limit
 }
 
-// owned restricts an accounts query to the authenticated subject. Every
-// account lookup goes through it: a query that drops the username or the auth
-// provider would let one subject read another's shares.
 func owned(tx *gorm.DB, id identity) *gorm.DB {
 	return tx.Model(&Account{}).Where("username = ? AND auth_provider = ?", id.userID, id.provider)
 }
 
-// ownedAccount loads the caller's account that matches conds, answering with
-// notFound when there is none.
-func ownedAccount(w http.ResponseWriter, r *http.Request, id identity, notFound int, conds ...any) (Account, bool) {
+func ownedAccount(w http.ResponseWriter, r *http.Request, id identity, notFoundStatus int, conds ...any) (Account, bool) {
 	var account Account
 	err := owned(db, id).First(&account, conds...).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		http.Error(w, errNotFound, notFound)
+		http.Error(w, errNotFound, notFoundStatus)
 		return account, false
 	}
 	if err != nil {
@@ -190,9 +179,6 @@ func decryptDeviceShare(w http.ResponseWriter, device Device) (string, bool) {
 	return share, true
 }
 
-// primaryDevice loads a signer's primary device and its decrypted share. Every
-// account is created together with one, so a missing row means corrupt data
-// and is answered with 500.
 func primaryDevice(w http.ResponseWriter, r *http.Request, signerID string) (Device, string, bool) {
 	var device Device
 	if err := db.First(&device, "signer_id = ? AND is_primary = true", signerID).Error; err != nil {
@@ -214,21 +200,15 @@ func deviceResponse(id string, createdAt time.Time, isPrimary bool, address, sha
 	}
 }
 
-// newAccount describes an account to create with its signer and primary device.
 type newAccount struct {
-	id       string // generated when empty
-	signerID string // generated when empty
+	id       string
+	signerID string
 	address  string
 	chainID  int64
 	share    string
-	// migrated, when set, is stored under the account's id in the same
-	// transaction.
 	migrated *MigratedAccountData
 }
 
-// createAccount stores a signer, its primary device and the account that owns
-// them, or nothing at all. It returns errAddressTaken when any account already
-// holds the address.
 func createAccount(id identity, n newAccount) (account Account, device Device, err error) {
 	err = db.Transaction(func(tx *gorm.DB) error {
 		// Unscoped and global, to match the unique index on address: the index
@@ -269,8 +249,6 @@ func createAccount(id identity, n newAccount) (account Account, device Device, e
 	return account, device, err
 }
 
-// failCreate answers a createAccount error: a taken address is the caller's
-// conflict, anything else is a server error.
 func failCreate(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, errAddressTaken) {
 		http.Error(w, errConflict, http.StatusConflict)
@@ -310,9 +288,6 @@ func handleInitDevice(w http.ResponseWriter, r *http.Request, id identity) {
 	writeJSON(w, http.StatusOK, next)
 }
 
-// handleRegisterDevice stores a share for the caller. With no account at this
-// chain and address it creates one, and the share becomes its primary device.
-// Otherwise the share becomes another device of the existing account.
 func handleRegisterDevice(w http.ResponseWriter, r *http.Request, id identity) {
 	var req RegisterEmbeddedRequest
 	if !decodeJSON(w, r, &req) {
@@ -377,8 +352,6 @@ func handleGetPrimaryDevice(w http.ResponseWriter, r *http.Request, id identity)
 }
 
 func handleListDevices(w http.ResponseWriter, r *http.Request, id identity) {
-	// One joined query, and only the columns the response shows: a listing
-	// never needs to read the encrypted shares.
 	var rows []struct {
 		ID        string
 		CreatedAt time.Time
@@ -475,7 +448,6 @@ func handleRecoverDeviceV2(w http.ResponseWriter, r *http.Request, id identity) 
 	})
 }
 
-// handleRegisterDeviceV2 saves a secondary share on an existing account.
 func handleRegisterDeviceV2(w http.ResponseWriter, r *http.Request, id identity) {
 	var req RegisterRequestV2
 	if !decodeJSON(w, r, &req) {
@@ -541,9 +513,10 @@ func handleImportShare(w http.ResponseWriter, r *http.Request, id identity) {
 		return
 	}
 
-	// A smart account is stored under ownerAddress, not the request's address.
-	// The uniqueness check in createAccount runs on the stored value, so a
-	// caller cannot claim an address another account already holds.
+	// For a smart account the stored address is ownerAddress rather than the
+	// request's address. createAccount checks uniqueness on the value it
+	// stores; checking one and storing the other would let a caller claim an
+	// address another account already holds.
 	address := req.Address
 	if req.SmartAccount != nil {
 		if req.OwnerAddress == nil {

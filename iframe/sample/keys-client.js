@@ -1,5 +1,3 @@
-// Minimal browser client for the hot storage API, authenticated with the
-// user's JWT.
 class Openfort {
   constructor(accessToken, hotStorageURL = "http://localhost:7054") {
     this._accessToken = accessToken;

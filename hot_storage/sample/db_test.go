@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// A password with URL metacharacters must reach the driver unchanged. Before
-// the DSN was escaped, such a password changed how the URL parsed.
 func TestPostgresDSNEscapesCredentials(t *testing.T) {
 	const password = "p@ss/w:rd#1?x=y&z %+"
 	dsn := postgresDSN("db.internal", "5432", "hotstorage", "hot@user", password, "require")

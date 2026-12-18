@@ -48,15 +48,13 @@ func run() error {
 	return serve(ctx, net.JoinHostPort(os.Getenv("HOST"), cmp.Or(os.Getenv("PORT"), "8080")))
 }
 
-// serve runs the API until ctx is cancelled, then stops accepting connections
-// and waits up to shutdownGrace for requests already in flight.
 func serve(ctx context.Context, addr string) error {
 	srv := &http.Server{
 		Addr:    addr,
 		Handler: buildHandler(),
-		// Every phase of a request is bounded. Without these a client can hold
-		// a connection open indefinitely by sending or reading one byte at a
-		// time.
+		// http.Server has no timeouts by default, so without these a client can
+		// hold a connection open indefinitely by sending or reading one byte at
+		// a time.
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

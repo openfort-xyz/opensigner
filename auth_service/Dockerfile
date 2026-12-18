@@ -22,9 +22,6 @@ COPY . .
 RUN pnpm build
 
 # ---------------------------------------------------------------------------
-# Production dependencies and the compiled output, as an unprivileged user.
-# The migration and the server both run from this stage, so they cannot differ
-# in better-auth version and neither carries the compiler or dev dependencies.
 FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS prod
 
 WORKDIR /app
@@ -46,13 +43,10 @@ RUN addgroup -S appgroup && adduser -S appuser -G appgroup \
 
 USER appuser
 
-# ---------------------------------------------------------------------------
-# Migration: applies the schema that this build of better-auth expects.
 FROM prod AS migrate
 
 ENTRYPOINT ["node", "dist/migrate.js"]
 
-# ---------------------------------------------------------------------------
 # Runtime. Last, so a build without --target produces the server.
 FROM prod AS runtime
 

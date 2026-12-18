@@ -16,18 +16,13 @@ import (
 
 var db *gorm.DB
 
-// The pool is capped so a burst of requests queues here instead of opening
-// connections until Postgres refuses them (max_connections defaults to 100 and
-// the auth service and cold storage share the same server). Idle connections
-// are kept, since reopening one costs a TCP, TLS and auth round trip.
+// ponytail: fixed pool size, read it from the environment if a deployment
+// needs a different one.
 const (
 	dbMaxConns        = 20
 	dbConnMaxIdleTime = 5 * time.Minute
 )
 
-// postgresDSN builds the connection URL. The parts are escaped, so a password
-// may contain any character, including the @ / : # and ? that would otherwise
-// change how the URL parses.
 func postgresDSN(host, port, name, user, password, sslmode string) string {
 	dsn := url.URL{
 		Scheme:   "postgres",
@@ -39,8 +34,6 @@ func postgresDSN(host, port, name, user, password, sslmode string) string {
 	return dsn.String()
 }
 
-// initDB connects to Postgres using DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS
-// and DB_SSLMODE, then brings the schema up to date.
 func initDB() error {
 	host := os.Getenv("DB_HOST")
 	port := os.Getenv("DB_PORT")

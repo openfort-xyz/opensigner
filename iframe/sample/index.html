@@ -266,8 +266,6 @@
 		</div>
 	</div>
 
-	<!-- Penpal for iframe communication: the version the iframe itself uses,
-	     with an integrity hash so a changed CDN file is refused. -->
 	<script src="https://unpkg.com/penpal@7.0.4/dist/penpal.js"
 		integrity="sha384-oEB6t7c4gUsDMiguFrjLe46mQ0j36AqgfngN1xumOXq1ZjuXCVJPZhGwo+gYVcmb"
 		crossorigin="anonymous"></script>
@@ -830,7 +828,6 @@
 			}
 		}
 
-		// The hot storage and iframe actions, which all need a JWT.
 		const JWT_BUTTON_IDS = [
 			"initBtn", "listBtn", "listAccountsBtn", "primaryBtn", "registerBtn",
 			"signIframeBtn", "createIframeBtn", "recoverIframeBtn", "registerPasskeyBtn",
@@ -1072,8 +1069,6 @@
 
 		async function connectToIframe() {
 			const iframe = document.getElementById(WORKER_IFRAME);
-			// Only the iframe's own origin may answer: the requests sent over
-			// this channel carry the user's JWT and the Shield credentials.
 			const messenger = new Penpal.WindowMessenger({
 				remoteWindow: iframe.contentWindow,
 				allowedOrigins: [new URL(IFRAME_SERVER).origin],

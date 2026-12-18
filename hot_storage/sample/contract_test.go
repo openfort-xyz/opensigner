@@ -20,18 +20,12 @@ var (
 	createdAtPattern = regexp.MustCompile(`"createdAt":\d+`)
 )
 
-// contractRecorder replays requests against the route table and keeps a
-// transcript of every status, content type and body.
 type contractRecorder struct {
 	t          *testing.T
 	transcript strings.Builder
 	uuids      map[string]string
 }
 
-// stable replaces generated values with tokens that do not change between
-// runs. Each distinct UUID gets a number in order of first appearance, so the
-// golden file still shows which responses refer to the same account, device or
-// signer.
 func (c *contractRecorder) stable(s string) string {
 	s = uuidPattern.ReplaceAllStringFunc(s, func(id string) string {
 		if _, ok := c.uuids[id]; !ok {
@@ -42,9 +36,6 @@ func (c *contractRecorder) stable(s string) string {
 	return createdAtPattern.ReplaceAllString(s, `"createdAt":"{time}"`)
 }
 
-// canonical re-encodes a JSON object with sorted keys and sorted "data"
-// entries: list endpoints promise no order, so the golden file must not depend
-// on one. Anything that is not a JSON object is returned unchanged.
 func canonical(body string) string {
 	var object map[string]any
 	if json.Unmarshal([]byte(body), &object) != nil {
@@ -61,8 +52,6 @@ func canonical(body string) string {
 	return string(out)
 }
 
-// do sends one request as user@provider (no identity when user is empty) and
-// returns the decoded JSON object, or nil when the body is not one.
 func (c *contractRecorder) do(user, provider, method, path, body string) map[string]any {
 	c.t.Helper()
 	var r *http.Request
@@ -87,10 +76,6 @@ func (c *contractRecorder) do(user, provider, method, path, body string) map[str
 	return decoded
 }
 
-// TestAPIContract pins what a client of the API observes: for a fixed script
-// of requests, every status, content type and body must match the golden file.
-// Run `go test -run TestAPIContract -update` after a deliberate contract change
-// and review the diff of testdata/api_contract.golden.
 func TestAPIContract(t *testing.T) {
 	setupHandlerTest(t)
 	c := &contractRecorder{t: t, uuids: map[string]string{}}
@@ -103,7 +88,6 @@ func TestAPIContract(t *testing.T) {
 		return v
 	}
 
-	// v1 device flow.
 	c.do("alice", "default", "POST", "/v1/devices/init", `{"chainId":1}`)
 	first := c.do("alice", "default", "POST", "/v1/devices/register", `{"chainId":1,"address":"0xa1","share":"alice-primary"}`)
 	c.do("alice", "default", "POST", "/v1/devices/init", `{"chainId":1}`)
@@ -115,8 +99,6 @@ func TestAPIContract(t *testing.T) {
 	c.do("bob", "default", "POST", "/v1/devices/register", `{"chainId":1,"address":"0xa1","share":"squat"}`)
 	c.do("alice", "default", "GET", "/v1/devices", "")
 	c.do("alice", "default", "GET", "/v1/devices?limit=-5", "")
-	// Which account "primary" picks is arbitrary for a user who has several,
-	// so it is recorded for a user with exactly one.
 	c.do("frank", "default", "POST", "/v1/devices/register", `{"chainId":1,"address":"0xf1","share":"frank-primary"}`)
 	c.do("frank", "default", "GET", "/v1/devices/primary", "")
 	c.do("frank", "default", "GET", "/v1/devices?limit=1", "")
@@ -133,7 +115,6 @@ func TestAPIContract(t *testing.T) {
 	c.do("alice", "default", "PUT", "/v1/devices", `{}`)
 	c.do("alice", "default", "DELETE", "/v1/devices/"+str(first, "deviceId"), "")
 
-	// v2 account flow.
 	created := c.do("bob", "default", "POST", "/v2/devices/create",
 		`{"accountType":"Externally Owned Account","chainType":"EVM","chainId":80002,"address":"0xb1","share":"bob-primary"}`)
 	c.do("carol", "default", "POST", "/v2/devices/create", `{"chainId":80002,"address":"0xb1","share":"squat"}`)
@@ -152,7 +133,6 @@ func TestAPIContract(t *testing.T) {
 	c.do("bob", "default", "POST", "/v2/devices/register", `{"account":"`+str(created, "account")+`","share":"bob-device-2"}`)
 	c.do("carol", "default", "POST", "/v2/devices/register", `{"account":"`+str(created, "account")+`","share":"not-mine"}`)
 
-	// Share import and migration data.
 	c.do("dave", "default", "POST", "/v2/accounts/import-share",
 		`{"address":"0xd1","share":"dave-share","chainId":80002,"userId":"legacy-dave","wallet":"w1","custody":"User"}`)
 	imported := c.do("dave", "default", "POST", "/v2/accounts/import-share",
@@ -171,7 +151,6 @@ func TestAPIContract(t *testing.T) {
 	c.do("dave", "default", "GET", "/v2/accounts/migrated-data", "")
 	c.do("dave", "default", "POST", "/v2/devices/recover", `{"account":"acc-dave-2"}`)
 
-	// Malformed requests, wrong methods, missing identity, unknown routes.
 	c.do("alice", "default", "POST", "/v1/devices/init", `{"chainId":`)
 	c.do("alice", "default", "POST", "/v1/devices/init", `{"chainId":1,"extra":true}`)
 	c.do("alice", "default", "POST", "/v1/devices/init", `{"chainId":"one"}`)
@@ -219,7 +198,6 @@ func TestAPIContract(t *testing.T) {
 	}
 }
 
-// A limit below the number of rows the user owns must shorten the list.
 func TestListLimitIsApplied(t *testing.T) {
 	setupHandlerTest(t)
 	seedAccount(t, "alice", "default", "0xaaa6")
