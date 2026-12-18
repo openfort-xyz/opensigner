@@ -54,7 +54,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 		if isOriginAllowed(origin, allowedOrigins) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 		}
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		// Every header a client sends must be listed here, or the preflight fails
 		// and the browser reports an opaque network error. The official iframe
 		// client sends traceparent and the x-openfort-* tracing headers;
@@ -62,6 +62,9 @@ func corsMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, x-auth-provider, x-request-id, x-player-token, x-cookie-field, "+
 			"x-token-type, traceparent, x-openfort-user-id, x-openfort-chain-id, x-openfort-flow-name")
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		// Lets the browser reuse a preflight result instead of sending an
+		// OPTIONS request before every call.
+		w.Header().Set("Access-Control-Max-Age", "600")
 		w.Header().Set("Vary", "Origin")
 		if r.Method == "OPTIONS" {
 			w.WriteHeader(http.StatusOK)

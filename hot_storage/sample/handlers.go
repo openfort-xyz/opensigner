@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
-	"log"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -72,8 +71,8 @@ func apiMux() *http.ServeMux {
 	return mux
 }
 
-// buildHandler assembles the routes and middleware chain; split from
-// listenAndServe so tests can exercise the exact composition that serves.
+// buildHandler assembles the routes and middleware chain; split from serve so
+// tests can exercise the exact composition that serves.
 func buildHandler() http.Handler {
 	// Order matters: the rate limiter keys on the authenticated user id, so it
 	// sits inside authMiddleware.
@@ -87,12 +86,6 @@ func buildHandler() http.Handler {
 	root.HandleFunc("/health", handleHealth)
 	root.Handle("/", handler)
 	return root
-}
-
-func listenAndServe(addr string) {
-	if err := http.ListenAndServe(addr, buildHandler()); err != nil {
-		log.Fatalf("server failed: %v", err)
-	}
 }
 
 func handleHealth(w http.ResponseWriter, r *http.Request) {
