@@ -1,82 +1,74 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"log/slog"
-	"mime"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
-// contextKey is unexported so no other package can collide with these keys.
-type contextKey string
-
 const (
 	contentTypeHeader = "Content-Type"
 	contentTypeJSON   = "application/json"
-	fieldDeviceId     = "deviceId"
-	fieldAddress      = "address"
-	actionRegister    = "REGISTER"
-	actionRecover     = "RECOVER"
+
+	actionRegister = "REGISTER"
+	actionRecover  = "RECOVER"
+	accountTypeEOA = "Externally Owned Account"
+	signerPrefix   = "sig_"
+	maxListLimit   = 100
 
 	errNotFound = "resource not found"
 	errConflict = "resource already exists"
-
-	fieldUserId       contextKey = "userId"
-	fieldAuthProvider contextKey = "authProvider"
 )
 
-// authContext returns the authenticated subject placed in the request context
-// by authMiddleware. ok is false when the request never passed through it.
-func authContext(r *http.Request) (userId, authProvider string, ok bool) {
-	userId, uok := r.Context().Value(fieldUserId).(string)
-	authProvider, pok := r.Context().Value(fieldAuthProvider).(string)
-	if !uok || !pok || userId == "" {
-		return "", "", false
-	}
-	return userId, authProvider, true
-}
+// errAddressTaken reports that an account already holds the requested address.
+var errAddressTaken = errors.New("address already has an account")
 
-// contentTypeMiddleware requires exactly application/json (parsed, not
-// substring-matched) on requests with a body. text/plain and an absent
-// Content-Type are CORS-safelisted, so accepting them would let state-changing
-// requests skip the CORS preflight.
-func contentTypeMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
-			mediaType, _, err := mime.ParseMediaType(r.Header.Get(contentTypeHeader))
-			if err != nil || mediaType != contentTypeJSON {
-				http.Error(w, "unsupported content type", http.StatusUnsupportedMediaType)
-				return
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
-}
+// authedHandler serves one route for an authenticated subject.
+type authedHandler func(w http.ResponseWriter, r *http.Request, id identity)
 
 // apiMux holds the authenticated route table, separate from the middleware
 // chain so tests can drive the same routes with an injected identity.
 func apiMux() *http.ServeMux {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/v1/devices/init", handleInitDevice)
-	mux.HandleFunc("/v1/devices/register", handleRegisterDevice)
-	mux.HandleFunc("/v1/devices/{deviceId}", handleGetDevice)
-	mux.HandleFunc("/v1/devices", handleGetDevices)
+	routes := map[string]map[string]authedHandler{
+		"/v1/devices/init":           {http.MethodPost: handleInitDevice},
+		"/v1/devices/register":       {http.MethodPost: handleRegisterDevice},
+		"/v1/devices/primary":        {http.MethodGet: handleGetPrimaryDevice},
+		"/v1/devices/{deviceId}":     {http.MethodGet: handleGetDevice},
+		"/v1/devices":                {http.MethodGet: handleListDevices, http.MethodPost: handleCreateDevice},
+		"/v2/devices/create":         {http.MethodPost: handleCreateDeviceV2},
+		"/v2/devices/recover":        {http.MethodPost: handleRecoverDeviceV2},
+		"/v2/devices/register":       {http.MethodPost: handleRegisterDeviceV2},
+		"/v2/accounts":               {http.MethodGet: handleListAccountsV2},
+		"/v2/accounts/signer":        {http.MethodGet: handleGetSignerV2},
+		"/v2/accounts/import-share":  {http.MethodPost: handleImportShare},
+		"/v2/accounts/migrated-data": {http.MethodGet: handleGetMigratedAccountData},
+	}
 
-	mux.HandleFunc("/v2/devices/create", handleCreateDeviceV2)
-	mux.HandleFunc("/v2/accounts", handleListAccountsV2)
-	mux.HandleFunc("/v2/accounts/signer", handleGetSignerV2)
-	mux.HandleFunc("/v2/devices/recover", handleRecoverDeviceV2)
-	mux.HandleFunc("/v2/devices/register", handleRegisterDeviceV2)
-	mux.HandleFunc("/v2/accounts/import-share", handleImportShare)
-	mux.HandleFunc("/v2/accounts/migrated-data", handleGetMigratedAccountData)
+	mux := http.NewServeMux()
+	for path, byMethod := range routes {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			handle, ok := byMethod[r.Method]
+			if !ok {
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			id, ok := identityFrom(r)
+			if !ok {
+				unauthorized(w)
+				return
+			}
+			handle(w, r, id)
+		})
+	}
 	return mux
 }
 
@@ -103,6 +95,71 @@ func listenAndServe(addr string) {
 	}
 }
 
+func handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set(contentTypeHeader, contentTypeJSON)
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(`{"status":"ok"}`))
+}
+
+// decodeJSON decodes a JSON body into dst. It rejects bodies over 1 MiB and
+// bodies with a field dst does not declare, so the OpenAPI request schemas
+// stay true.
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set(contentTypeHeader, contentTypeJSON)
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(body)
+}
+
+// serverError logs the cause and answers 500 without exposing it. r.Pattern is
+// the registered route, so no caller-controlled text reaches the log.
+func serverError(w http.ResponseWriter, r *http.Request, err error) {
+	slog.Error("request failed", "route", r.Pattern, "error", err)
+	http.Error(w, "internal error", http.StatusInternalServerError)
+}
+
+// listLimit reads the limit query parameter. maxListLimit is both the cap and
+// the default.
+func listLimit(r *http.Request) int {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > maxListLimit {
+		return maxListLimit
+	}
+	return limit
+}
+
+// owned restricts an accounts query to the authenticated subject. Every
+// account lookup goes through it: a query that drops the username or the auth
+// provider would let one subject read another's shares.
+func owned(tx *gorm.DB, id identity) *gorm.DB {
+	return tx.Model(&Account{}).Where("username = ? AND auth_provider = ?", id.userID, id.provider)
+}
+
+// ownedAccount loads the caller's account that matches conds, answering with
+// notFound when there is none.
+func ownedAccount(w http.ResponseWriter, r *http.Request, id identity, notFound int, conds ...any) (Account, bool) {
+	var account Account
+	err := owned(db, id).First(&account, conds...).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		http.Error(w, errNotFound, notFound)
+		return account, false
+	}
+	if err != nil {
+		serverError(w, r, err)
+		return account, false
+	}
+	return account, true
+}
+
 // newDevice mints a device id and encrypts the share bound to it, so a call
 // site cannot store a share under a different id than the one it was bound to.
 func newDevice(share, signerID string, isPrimary bool) (Device, error) {
@@ -119,6 +176,14 @@ func newDevice(share, signerID string, isPrimary bool) (Device, error) {
 	}, nil
 }
 
+func addDevice(tx *gorm.DB, share, signerID string, isPrimary bool) (Device, error) {
+	device, err := newDevice(share, signerID, isPrimary)
+	if err != nil {
+		return Device{}, err
+	}
+	return device, tx.Create(&device).Error
+}
+
 // decryptDeviceShare decrypts a device's stored share, logging any failure: a
 // decrypt error here is either key rotation gone wrong or a ciphertext moved
 // between rows, and both need an audit trail.
@@ -132,643 +197,344 @@ func decryptDeviceShare(w http.ResponseWriter, device Device) (string, bool) {
 	return share, true
 }
 
-// decodeJSON decodes a JSON body into dst. It rejects bodies over 1 MiB and
-// bodies with a field dst does not declare, so the OpenAPI request schemas
-// stay true.
-func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		http.Error(w, "invalid request", http.StatusBadRequest)
-		return false
+// primaryDevice loads a signer's primary device and its decrypted share. Every
+// account is created together with one, so a missing row means corrupt data
+// and is answered with 500.
+func primaryDevice(w http.ResponseWriter, r *http.Request, signerID string) (Device, string, bool) {
+	var device Device
+	if err := db.First(&device, "signer_id = ? AND is_primary = true", signerID).Error; err != nil {
+		serverError(w, r, err)
+		return device, "", false
 	}
-	return true
+	share, ok := decryptDeviceShare(w, device)
+	return device, share, ok
 }
 
-func handleRegisterDeviceV2(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+func deviceResponse(id string, createdAt time.Time, isPrimary bool, address, share string) DeviceResponse {
+	return DeviceResponse{
+		ID:        id,
+		Object:    "device",
+		CreatedAt: createdAt.Unix(),
+		Address:   address,
+		Share:     share,
+		IsPrimary: isPrimary,
+	}
+}
+
+// newAccount describes an account to create with its signer and primary device.
+type newAccount struct {
+	id       string // generated when empty
+	signerID string // generated when empty
+	address  string
+	chainID  int64
+	share    string
+	// migrated, when set, is stored under the account's id in the same
+	// transaction.
+	migrated *MigratedAccountData
+}
+
+// createAccount stores a signer, its primary device and the account that owns
+// them, or nothing at all. It returns errAddressTaken when any account already
+// holds the address.
+func createAccount(id identity, n newAccount) (account Account, device Device, err error) {
+	err = db.Transaction(func(tx *gorm.DB) error {
+		// Unscoped and global, to match the unique index on address: the index
+		// ignores soft deletion and the auth provider, so a soft-deleted holder
+		// or one under another provider is the same conflict.
+		var holders int64
+		if err := tx.Unscoped().Model(&Account{}).Where("address = ?", n.address).Count(&holders).Error; err != nil {
+			return err
+		}
+		if holders > 0 {
+			return errAddressTaken
+		}
+
+		signer := Signer{ID: cmp.Or(n.signerID, uuid.NewString())}
+		if err := tx.Create(&signer).Error; err != nil {
+			return err
+		}
+		if device, err = addDevice(tx, n.share, signer.ID, true); err != nil {
+			return err
+		}
+		account = Account{
+			ID:           cmp.Or(n.id, uuid.NewString()),
+			Address:      n.address,
+			Username:     id.userID,
+			ChainId:      n.chainID,
+			AuthProvider: id.provider,
+			SignerId:     signer.ID,
+		}
+		if err := tx.Create(&account).Error; err != nil {
+			return err
+		}
+		if n.migrated == nil {
+			return nil
+		}
+		n.migrated.ID = account.ID
+		return tx.Create(n.migrated).Error
+	})
+	return account, device, err
+}
+
+// failCreate answers a createAccount error: a taken address is the caller's
+// conflict, anything else is a server error.
+func failCreate(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errAddressTaken) {
+		http.Error(w, errConflict, http.StatusConflict)
 		return
 	}
+	serverError(w, r, err)
+}
 
-	var req RegisterRequestV2
+func handleInitDevice(w http.ResponseWriter, r *http.Request, id identity) {
+	var req InitEmbeddedRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	userId, authProvider, ok := authContext(r)
-	if !ok {
-		unauthorized(w)
-		return
+	next := NextAction{
+		NextAction: actionRegister,
+		Player:     id.userID,
+		Embedded:   &Embedded{ChainID: req.ChainID},
 	}
 
 	var account Account
-	if err := db.First(&account, "username = ? AND id = ? AND auth_provider = ?", userId, req.Account, authProvider).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			http.Error(w, errNotFound, http.StatusBadRequest)
-			return
-		} else {
-			http.Error(w, "database error", http.StatusInternalServerError)
+	err := owned(db, id).First(&account, "chain_id = ?", req.ChainID).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		serverError(w, r, err)
+		return
+	}
+	if err == nil {
+		_, share, ok := primaryDevice(w, r, account.SignerId)
+		if !ok {
 			return
 		}
+		next.NextAction = actionRecover
+		next.Embedded.Address = &account.Address
+		next.Embedded.Share = &share
 	}
 
-	// This endpoint saves only "secondary" shares.
-	device, err := newDevice(req.Share, account.SignerId, false)
+	writeJSON(w, http.StatusOK, next)
+}
+
+// handleRegisterDevice stores a share for the caller. With no account at this
+// chain and address it creates one, and the share becomes its primary device.
+// Otherwise the share becomes another device of the existing account.
+func handleRegisterDevice(w http.ResponseWriter, r *http.Request, id identity) {
+	var req RegisterEmbeddedRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	resp := EmbeddedResponse{Address: req.Address, ChainID: req.ChainID}
+
+	var account Account
+	var device Device
+	err := owned(db, id).First(&account, "chain_id = ? AND address = ?", req.ChainID, req.Address).Error
+	switch {
+	case err == nil:
+		device, err = addDevice(db, req.Share, account.SignerId, false)
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		account, device, err = createAccount(id, newAccount{
+			signerID: deref(req.SignerUuid),
+			address:  req.Address,
+			chainID:  req.ChainID,
+			share:    req.Share,
+		})
+		resp.Signer = signerPrefix + account.SignerId
+	}
 	if err != nil {
-		http.Error(w, "failed to encrypt share", http.StatusInternalServerError)
-		return
-	}
-	if err := db.Create(&device).Error; err != nil {
-		http.Error(w, "failed to register device", http.StatusInternalServerError)
+		serverError(w, r, err)
 		return
 	}
 
-	resp := EmbeddedResponse{
+	resp.DeviceID, resp.Device, resp.Account = device.ID, device.ID, account.ID
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func handleGetDevice(w http.ResponseWriter, r *http.Request, id identity) {
+	var device Device
+	err := db.First(&device, "id = ? AND signer_id IN (?)", r.PathValue("deviceId"), owned(db, id).Select("signer_id")).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		http.Error(w, "device not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+
+	share, ok := decryptDeviceShare(w, device)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, deviceResponse(device.ID, device.CreatedAt, device.IsPrimary, "", share))
+}
+
+func handleGetPrimaryDevice(w http.ResponseWriter, r *http.Request, id identity) {
+	account, ok := ownedAccount(w, r, id, http.StatusBadRequest)
+	if !ok {
+		return
+	}
+	device, share, ok := primaryDevice(w, r, account.SignerId)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, deviceResponse(device.ID, device.CreatedAt, device.IsPrimary, account.Address, share))
+}
+
+func handleListDevices(w http.ResponseWriter, r *http.Request, id identity) {
+	// One joined query, and only the columns the response shows: a listing
+	// never needs to read the encrypted shares.
+	var rows []struct {
+		ID        string
+		CreatedAt time.Time
+		IsPrimary bool
+		Address   string
+	}
+	err := owned(db, id).
+		Select("devices.id, devices.created_at, devices.is_primary, accounts.address").
+		Joins("JOIN devices ON devices.signer_id = accounts.signer_id AND devices.deleted_at IS NULL").
+		Limit(listLimit(r)).
+		Scan(&rows).Error
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+
+	devices := make([]DeviceResponse, len(rows))
+	for i, row := range rows {
+		devices[i] = deviceResponse(row.ID, row.CreatedAt, row.IsPrimary, row.Address, "")
+	}
+	writeJSON(w, http.StatusOK, newList("/v1/devices", devices))
+}
+
+func handleCreateDevice(w http.ResponseWriter, r *http.Request, id identity) {
+	var req CreateDeviceRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	account, ok := ownedAccount(w, r, id, http.StatusBadRequest, "id = ?", req.AccountId)
+	if !ok {
+		return
+	}
+	device, err := addDevice(db, req.Share, account.SignerId, false)
+	if err != nil {
+		serverError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, deviceResponse(device.ID, device.CreatedAt, device.IsPrimary, account.Address, ""))
+}
+
+func handleCreateDeviceV2(w http.ResponseWriter, r *http.Request, id identity) {
+	var req CreateEmbeddedRequestV2
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	account, device, err := createAccount(id, newAccount{
+		signerID: deref(req.SignerUuid),
+		address:  req.Address,
+		chainID:  req.ChainId,
+		share:    req.Share,
+	})
+	if err != nil {
+		failCreate(w, r, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, EmbeddedResponse{
 		Address:      account.Address,
 		ChainID:      account.ChainId,
 		DeviceID:     device.ID,
 		Device:       device.ID,
 		Account:      account.ID,
 		OwnerAddress: account.Address,
-		AccountType:  "Externally Owned Account",
-		Signer:       account.SignerId,
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	json.NewEncoder(w).Encode(resp)
+		AccountType:  accountTypeEOA,
+		Signer:       signerPrefix + account.SignerId,
+	})
 }
 
-func handleRecoverDeviceV2(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
+func handleRecoverDeviceV2(w http.ResponseWriter, r *http.Request, id identity) {
 	var req RecoverEmbeddedRequestV2
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	userId, authProvider, ok := authContext(r)
+	account, ok := ownedAccount(w, r, id, http.StatusBadRequest, "id = ?", req.Account)
 	if !ok {
-		unauthorized(w)
 		return
 	}
-
-	var account Account
-	if err := db.First(&account, "username = ? AND id = ? AND auth_provider = ?", userId, req.Account, authProvider).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			http.Error(w, errNotFound, http.StatusBadRequest)
-			return
-		} else {
-			http.Error(w, "database error", http.StatusInternalServerError)
-			return
-		}
-	}
-
-	var device Device
-	if err := db.First(&device, "signer_id = ? AND is_primary = true", account.SignerId).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			http.Error(w, errNotFound, http.StatusBadRequest)
-			return
-		} else {
-			http.Error(w, "database error", http.StatusInternalServerError)
-			return
-		}
-	}
-
-	decryptedShare, ok := decryptDeviceShare(w, device)
+	device, share, ok := primaryDevice(w, r, account.SignerId)
 	if !ok {
 		return
 	}
 
-	resp := RecoverResponseV2{
+	writeJSON(w, http.StatusOK, RecoverResponseV2{
 		Id:            device.ID,
 		Account:       account.ID,
 		SignerAddress: account.Address,
-		Signer:        fmt.Sprintf("sig_%s", account.SignerId),
-		Share:         decryptedShare,
+		Signer:        signerPrefix + account.SignerId,
+		Share:         share,
 		IsPrimary:     device.IsPrimary,
-		User:          userId,
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	json.NewEncoder(w).Encode(resp)
+		User:          id.userID,
+	})
 }
 
-func handleListAccountsV2(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+// handleRegisterDeviceV2 saves a secondary share on an existing account.
+func handleRegisterDeviceV2(w http.ResponseWriter, r *http.Request, id identity) {
+	var req RegisterRequestV2
+	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	userId, authProvider, ok := authContext(r)
+	account, ok := ownedAccount(w, r, id, http.StatusBadRequest, "id = ?", req.Account)
 	if !ok {
-		unauthorized(w)
+		return
+	}
+	device, err := addDevice(db, req.Share, account.SignerId, false)
+	if err != nil {
+		serverError(w, r, err)
 		return
 	}
 
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 {
-		limit = 100
-	}
-	if limit > 100 {
-		limit = 100
-	}
-
-	var accounts []Account
-	query := db.Where("username = ? AND auth_provider = ?", userId, authProvider)
-	if err := query.Limit(limit).Find(&accounts).Error; err != nil {
-		http.Error(w, "failed to select users' accounts", http.StatusInternalServerError)
-		return
-	}
-
-	accountsResponse := make([]AccountResponse, 0)
-
-	for _, acc := range accounts {
-		accountsResponse = append(accountsResponse, AccountResponse{
-			ID:       acc.ID,
-			Address:  acc.Address,
-			Username: acc.Username,
-			ChainId:  acc.ChainId,
-			SignerId: acc.SignerId,
-		})
-	}
-
-	resp := AccountListResponse{
-		Object: "list",
-		URL:    "/v2/accounts",
-		Data:   accountsResponse,
-		Start:  0,
-		End:    len(accountsResponse) - 1,
-		Total:  len(accountsResponse),
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	json.NewEncoder(w).Encode(resp)
+	writeJSON(w, http.StatusOK, EmbeddedResponse{
+		Address:      account.Address,
+		ChainID:      account.ChainId,
+		DeviceID:     device.ID,
+		Device:       device.ID,
+		Account:      account.ID,
+		OwnerAddress: account.Address,
+		AccountType:  accountTypeEOA,
+		Signer:       account.SignerId,
+	})
 }
 
-func handleGetSignerV2(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+func handleListAccountsV2(w http.ResponseWriter, r *http.Request, id identity) {
+	accounts := []AccountResponse{}
+	if err := owned(db, id).Limit(listLimit(r)).Find(&accounts).Error; err != nil {
+		serverError(w, r, err)
 		return
 	}
+	writeJSON(w, http.StatusOK, newList("/v2/accounts", accounts))
+}
 
-	address := r.URL.Query().Get(fieldAddress)
+func handleGetSignerV2(w http.ResponseWriter, r *http.Request, id identity) {
+	address := r.URL.Query().Get("address")
 	if address == "" {
 		http.Error(w, "missed address parameter", http.StatusBadRequest)
 		return
 	}
 
-	userId, authProvider, ok := authContext(r)
-	if !ok {
-		unauthorized(w)
-		return
-	}
-
-	var account Account
-	if err := db.First(&account, "address = ? AND username = ? AND auth_provider = ?", address, userId, authProvider).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			http.Error(w, errNotFound, http.StatusBadRequest)
-			return
-		} else {
-			http.Error(w, "database error", http.StatusInternalServerError)
-			return
-		}
-	}
-
-	signer := GetSignerResponse{
-		Id: account.SignerId,
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	json.NewEncoder(w).Encode(signer)
-}
-
-func handleCreateDeviceV2(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req CreateEmbeddedRequestV2
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	userId, authProvider, ok := authContext(r)
-	if !ok {
-		unauthorized(w)
-		return
-	}
-
-	var resp EmbeddedResponse
-	txErr := db.Transaction(func(tx *gorm.DB) error {
-		// Unscoped: the unique index on address is not soft-delete-aware, so a
-		// soft-deleted holder must surface as a 409 here rather than as an
-		// index violation at Create. Global, not per provider, to match the
-		// index: a holder under another provider is the same conflict.
-		var account Account
-		if err := tx.Unscoped().First(&account, "address = ?", req.Address).Error; err != nil {
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("database error")
-			}
-		}
-
-		if account.ID != "" {
-			return fmt.Errorf("conflict")
-		}
-
-		var signerUuid string
-		if req.SignerUuid != nil {
-			signerUuid = *req.SignerUuid
-		} else {
-			signerUuid = uuid.NewString()
-		}
-
-		signer := Signer{ID: signerUuid}
-		if err := tx.Create(&signer).Error; err != nil {
-			return fmt.Errorf("failed to create a signer")
-		}
-
-		device, err := newDevice(req.Share, signer.ID, true)
-		if err != nil {
-			return fmt.Errorf("failed to encrypt share")
-		}
-		if err := tx.Create(&device).Error; err != nil {
-			return fmt.Errorf("failed to register device")
-		}
-
-		newAccount := Account{
-			ID:           uuid.NewString(),
-			Address:      req.Address,
-			Username:     userId,
-			ChainId:      req.ChainId,
-			AuthProvider: authProvider,
-			SignerId:     signer.ID,
-		}
-		if err := tx.Create(&newAccount).Error; err != nil {
-			return fmt.Errorf("failed to create an account")
-		}
-
-		resp = EmbeddedResponse{
-			Address:      req.Address,
-			ChainID:      req.ChainId,
-			DeviceID:     device.ID,
-			Device:       device.ID,
-			Account:      newAccount.ID,
-			OwnerAddress: req.Address,
-			AccountType:  "Externally Owned Account",
-			Signer:       fmt.Sprintf("sig_%s", signer.ID),
-		}
-		return nil
-	})
-
-	if txErr != nil {
-		if txErr.Error() == "conflict" {
-			http.Error(w, errConflict, http.StatusConflict)
-		} else {
-			http.Error(w, txErr.Error(), http.StatusInternalServerError)
-		}
-		return
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	json.NewEncoder(w).Encode(resp)
-}
-
-func handleInitDevice(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req InitEmbeddedRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	userId, authProvider, ok := authContext(r)
-	if !ok {
-		unauthorized(w)
-		return
-	}
-
-	// Check if the user has a device for the given chainId, from the database through GORM.
-	var account Account
-	var nextAction NextAction
-	if err := db.First(&account, "username = ? AND chain_id = ? AND auth_provider = ?", userId, req.ChainID, authProvider).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			nextAction = NextAction{
-				NextAction: actionRegister,
-				Player:     userId,
-				Embedded: &Embedded{
-					ChainID: req.ChainID,
-				},
-			}
-		} else {
-			http.Error(w, "database error", http.StatusInternalServerError)
-			return
-		}
-	} else {
-		var device Device
-		err := db.First(&device, "signer_id = ? AND is_primary = true", account.SignerId).Error
-		if err != nil {
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
-		}
-
-		decryptedShare, ok := decryptDeviceShare(w, device)
-		if !ok {
-			return
-		}
-
-		nextAction = NextAction{
-			NextAction: actionRecover,
-			Player:     userId,
-			Embedded: &Embedded{
-				ChainID: req.ChainID,
-				Address: &account.Address,
-				Share:   &decryptedShare,
-			},
-		}
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	json.NewEncoder(w).Encode(nextAction)
-}
-
-// Devices will be registered to the username extracted from the JWT token.
-func handleRegisterDevice(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	userId, authProvider, ok := authContext(r)
-	if !ok {
-		unauthorized(w)
-		return
-	}
-
-	var req RegisterEmbeddedRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	var resp EmbeddedResponse
-	txErr := db.Transaction(func(tx *gorm.DB) error {
-		isPrimary := false
-		var account Account
-		if err := tx.First(&account, "username = ? AND chain_id = ? AND address = ? AND auth_provider = ?", userId, req.ChainID, req.Address, authProvider).Error; err != nil {
-			if !errors.Is(err, gorm.ErrRecordNotFound) {
-				return fmt.Errorf("database error")
-			}
-			isPrimary = true
-		}
-
-		if !isPrimary {
-			device, err := newDevice(req.Share, account.SignerId, false)
-			if err != nil {
-				return fmt.Errorf("failed to encrypt share")
-			}
-			if err := tx.Create(&device).Error; err != nil {
-				return fmt.Errorf("failed to register device")
-			}
-
-			resp = EmbeddedResponse{
-				Address:  req.Address,
-				ChainID:  req.ChainID,
-				DeviceID: device.ID,
-				Device:   device.ID,
-				Account:  account.ID,
-			}
-		} else {
-			var signerUuid string
-			if req.SignerUuid != nil {
-				signerUuid = *req.SignerUuid
-			} else {
-				signerUuid = uuid.NewString()
-			}
-
-			signer := Signer{ID: signerUuid}
-			if err := tx.Create(&signer).Error; err != nil {
-				return fmt.Errorf("failed to save signer")
-			}
-
-			device, err := newDevice(req.Share, signer.ID, true)
-			if err != nil {
-				return fmt.Errorf("failed to encrypt share")
-			}
-			if err := tx.Create(&device).Error; err != nil {
-				return fmt.Errorf("failed to register device")
-			}
-
-			account := Account{
-				ID:           uuid.NewString(),
-				Address:      req.Address,
-				Username:     userId,
-				ChainId:      req.ChainID,
-				AuthProvider: authProvider,
-				SignerId:     signer.ID,
-			}
-			if err := tx.Create(&account).Error; err != nil {
-				return fmt.Errorf("failed to save account")
-			}
-
-			resp = EmbeddedResponse{
-				Address:  req.Address,
-				ChainID:  req.ChainID,
-				DeviceID: device.ID,
-				Device:   device.ID,
-				Account:  account.ID,
-				Signer:   fmt.Sprintf("sig_%s", signerUuid),
-			}
-		}
-		return nil
-	})
-
-	if txErr != nil {
-		http.Error(w, txErr.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	json.NewEncoder(w).Encode(resp)
-}
-
-func handleGetDevice(w http.ResponseWriter, r *http.Request) {
-	// The {deviceId} pattern never matches an empty segment; bare /v1/devices
-	// routes to handleGetDevices directly.
-	deviceId := r.PathValue(fieldDeviceId)
-
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	if deviceId == "primary" {
-		handleGetPrimaryDevice(w, r)
-		return
-	}
-
-	userId, authProvider, ok := authContext(r)
-	if !ok {
-		unauthorized(w)
-		return
-	}
-
-	// Verify device ownership through signer -> account relationship
-	var device Device
-	if err := db.Where("id = ? AND signer_id IN (SELECT signer_id FROM accounts WHERE username = ? AND auth_provider = ?)", deviceId, userId, authProvider).First(&device).Error; err != nil {
-		http.Error(w, "device not found", http.StatusNotFound)
-		return
-	}
-
-	decryptedShare, ok := decryptDeviceShare(w, device)
+	account, ok := ownedAccount(w, r, id, http.StatusBadRequest, "address = ?", address)
 	if !ok {
 		return
 	}
-
-	resp := DeviceResponse{
-		ID:        device.ID,
-		Object:    "device",
-		CreatedAt: device.CreatedAt.Unix(),
-		Share:     decryptedShare,
-		IsPrimary: device.IsPrimary,
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	json.NewEncoder(w).Encode(resp)
+	writeJSON(w, http.StatusOK, GetSignerResponse{Id: account.SignerId})
 }
 
-func handleGetPrimaryDevice(w http.ResponseWriter, r *http.Request) {
-	userId, authProvider, ok := authContext(r)
-	if !ok {
-		unauthorized(w)
-		return
-	}
-
-	var account Account
-	if err := db.First(&account, "username = ? AND auth_provider = ?", userId, authProvider).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			http.Error(w, errNotFound, http.StatusBadRequest)
-			return
-		} else {
-			http.Error(w, "database error", http.StatusInternalServerError)
-			return
-		}
-	}
-
-	var device Device
-	if err := db.Where("signer_id = ? AND is_primary = ?", account.SignerId, true).First(&device).Error; err != nil {
-		http.Error(w, errNotFound, http.StatusNotFound)
-		return
-	}
-
-	decryptedShare, ok := decryptDeviceShare(w, device)
-	if !ok {
-		return
-	}
-
-	resp := DeviceResponse{
-		ID:        device.ID,
-		Object:    "device",
-		CreatedAt: device.CreatedAt.Unix(),
-		Address:   account.Address,
-		Share:     decryptedShare,
-		IsPrimary: device.IsPrimary,
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	json.NewEncoder(w).Encode(resp)
-}
-
-func handleHealth(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(`{"status":"ok"}`))
-}
-
-func handleGetDevices(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		handleListDevices(w, r)
-	case http.MethodPost:
-		handleCreateDevice(w, r)
-	default:
-		http.NotFound(w, r)
-	}
-}
-
-func handleListDevices(w http.ResponseWriter, r *http.Request) {
-	userId, authProvider, ok := authContext(r)
-	if !ok {
-		unauthorized(w)
-		return
-	}
-
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 {
-		limit = 100
-	}
-	if limit > 100 {
-		limit = 100
-	}
-
-	var accounts []Account
-	query := db.Where("username = ? AND auth_provider = ?", userId, authProvider)
-	if err := query.Limit(limit).Find(&accounts).Error; err != nil {
-		http.Error(w, "failed to select users' accounts", http.StatusInternalServerError)
-		return
-	}
-
-	signerAccountMap := make(map[string]Account, 0)
-	signerIds := make([]string, 0)
-
-	for _, acc := range accounts {
-		signerIds = append(signerIds, acc.SignerId)
-		signerAccountMap[acc.SignerId] = acc
-	}
-
-	var devices []Device
-	query = db.Where("signer_id IN ?", signerIds)
-	if err := query.Limit(limit).Find(&devices).Error; err != nil {
-		http.Error(w, "failed to list devices", http.StatusInternalServerError)
-		return
-	}
-
-	deviceResponses := make([]DeviceResponse, len(devices))
-	for i, d := range devices {
-		deviceResponses[i] = DeviceResponse{
-			ID:        d.ID,
-			Object:    "device",
-			CreatedAt: d.CreatedAt.Unix(),
-			Address:   signerAccountMap[d.SignerId].Address,
-			IsPrimary: d.IsPrimary,
-		}
-	}
-
-	resp := DeviceListResponse{
-		Object: "list",
-		URL:    "/v1/devices",
-		Data:   deviceResponses,
-		Start:  0,
-		End:    len(deviceResponses) - 1,
-		Total:  len(deviceResponses),
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	json.NewEncoder(w).Encode(resp)
-}
-
-func handleImportShare(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
+func handleImportShare(w http.ResponseWriter, r *http.Request, id identity) {
 	var req ImportShareRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -782,195 +548,66 @@ func handleImportShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userId, authProvider, ok := authContext(r)
-	if !ok {
-		unauthorized(w)
-		return
-	}
-
-	// Resolve the address that will be persisted before checking uniqueness, so
-	// both operate on the same value. For a smart account the stored address is
-	// ownerAddress rather than the request's address; checking one and storing the
-	// other would let a caller claim an address another account already holds.
-	accAddress := req.Address
+	// A smart account is stored under ownerAddress, not the request's address.
+	// The uniqueness check in createAccount runs on the stored value, so a
+	// caller cannot claim an address another account already holds.
+	address := req.Address
 	if req.SmartAccount != nil {
 		if req.OwnerAddress == nil {
 			http.Error(w, "ownerAddress is required for smart accounts", http.StatusBadRequest)
 			return
 		}
-		accAddress = *req.OwnerAddress
+		address = *req.OwnerAddress
 	}
 
-	var resp ImportShareResponse
-	txErr := db.Transaction(func(tx *gorm.DB) error {
-		// Uniqueness is enforced on the address as stored, matching accAddress
-		// above. Unscoped: the unique index is not soft-delete-aware, so a
-		// soft-deleted holder must be a 409, not an index violation at Create.
-		var existing Account
-		err := tx.Unscoped().First(&existing, "address = ?", accAddress).Error
-		if err == nil {
-			return fmt.Errorf("conflict")
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return fmt.Errorf("database error")
-		}
-
-		signerId := strings.TrimPrefix(req.SignerId, "sig_")
-		if signerId == "" {
-			signerId = uuid.NewString()
-		}
-
-		signer := Signer{ID: signerId}
-		if err := tx.Create(&signer).Error; err != nil {
-			return fmt.Errorf("failed to create signer")
-		}
-
-		device, err := newDevice(req.Share, signer.ID, true)
-		if err != nil {
-			return fmt.Errorf("failed to encrypt share")
-		}
-		if err := tx.Create(&device).Error; err != nil {
-			return fmt.Errorf("failed to create device")
-		}
-
-		accountId := req.ID
-		if accountId == "" {
-			accountId = uuid.NewString()
-		}
-
-		newAccount := Account{
-			ID:           accountId,
-			Address:      accAddress,
-			Username:     userId,
-			ChainId:      req.ChainId,
-			SignerId:     signer.ID,
-			AuthProvider: authProvider,
-		}
-		if err := tx.Create(&newAccount).Error; err != nil {
-			return fmt.Errorf("failed to create account")
-		}
-
-		newMigrateAccData := MigratedAccountData{
-			ID:              accountId,
-			Wallet:          req.Wallet,
-			FormerOwnerUser: req.UserId,
-		}
-		if err := tx.Create(&newMigrateAccData).Error; err != nil {
-			return fmt.Errorf("failed to create migrated account data")
-		}
-
-		resp = ImportShareResponse{
-			ID:       newAccount.ID,
-			Wallet:   req.Wallet,
-			Address:  newAccount.Address,
-			SignerId: signer.ID,
-		}
-		return nil
+	account, _, err := createAccount(id, newAccount{
+		id:       req.ID,
+		signerID: strings.TrimPrefix(req.SignerId, signerPrefix),
+		address:  address,
+		chainID:  req.ChainId,
+		share:    req.Share,
+		migrated: &MigratedAccountData{Wallet: req.Wallet, FormerOwnerUser: req.UserId},
 	})
-
-	if txErr != nil {
-		if txErr.Error() == "conflict" {
-			http.Error(w, errConflict, http.StatusConflict)
-		} else {
-			http.Error(w, txErr.Error(), http.StatusInternalServerError)
-		}
+	if err != nil {
+		failCreate(w, r, err)
 		return
 	}
 
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(resp)
+	writeJSON(w, http.StatusCreated, ImportShareResponse{
+		ID:       account.ID,
+		Wallet:   req.Wallet,
+		Address:  account.Address,
+		SignerId: account.SignerId,
+	})
 }
 
-func handleGetMigratedAccountData(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	accountId := r.URL.Query().Get("accountId")
-	if accountId == "" {
+func handleGetMigratedAccountData(w http.ResponseWriter, r *http.Request, id identity) {
+	accountID := r.URL.Query().Get("accountId")
+	if accountID == "" {
 		http.Error(w, "accountId query parameter is required", http.StatusBadRequest)
 		return
 	}
 
-	userId, authProvider, ok := authContext(r)
-	if !ok {
-		unauthorized(w)
+	if _, ok := ownedAccount(w, r, id, http.StatusNotFound, "id = ?", accountID); !ok {
 		return
 	}
 
-	var account Account
-	if err := db.First(&account, "id = ? AND username = ? AND auth_provider = ?", accountId, userId, authProvider).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			http.Error(w, errNotFound, http.StatusNotFound)
-			return
-		}
-		http.Error(w, "database error", http.StatusInternalServerError)
+	var data MigratedAccountDataResponse
+	err := db.Model(&MigratedAccountData{}).First(&data, "id = ?", accountID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		http.Error(w, errNotFound, http.StatusNotFound)
 		return
 	}
-
-	var data MigratedAccountData
-	if err := db.First(&data, "id = ?", accountId).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			http.Error(w, errNotFound, http.StatusNotFound)
-			return
-		}
-		http.Error(w, "database error", http.StatusInternalServerError)
+	if err != nil {
+		serverError(w, r, err)
 		return
 	}
-
-	resp := MigratedAccountDataResponse{
-		ID:              data.ID,
-		Wallet:          data.Wallet,
-		FormerOwnerUser: data.FormerOwnerUser,
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	json.NewEncoder(w).Encode(resp)
+	writeJSON(w, http.StatusOK, data)
 }
 
-func handleCreateDevice(w http.ResponseWriter, r *http.Request) {
-	var req CreateDeviceRequest
-	if !decodeJSON(w, r, &req) {
-		return
+func deref(s *string) string {
+	if s == nil {
+		return ""
 	}
-
-	userId, authProvider, ok := authContext(r)
-	if !ok {
-		unauthorized(w)
-		return
-	}
-
-	var account Account
-	if err := db.First(&account, "id = ? AND username = ? AND auth_provider = ?", req.AccountId, userId, authProvider).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			http.Error(w, errNotFound, http.StatusBadRequest)
-			return
-		}
-		http.Error(w, "database error", http.StatusInternalServerError)
-		return
-	}
-
-	device, err := newDevice(req.Share, account.SignerId, false)
-	if err != nil {
-		http.Error(w, "failed to encrypt share", http.StatusInternalServerError)
-		return
-	}
-	if err := db.Create(&device).Error; err != nil {
-		http.Error(w, "failed to create device", http.StatusInternalServerError)
-		return
-	}
-
-	resp := DeviceResponse{
-		ID:        device.ID,
-		Object:    "device",
-		CreatedAt: device.CreatedAt.Unix(),
-		Address:   account.Address,
-		IsPrimary: device.IsPrimary,
-	}
-
-	w.Header().Set(contentTypeHeader, contentTypeJSON)
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(resp)
+	return *s
 }

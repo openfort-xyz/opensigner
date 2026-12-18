@@ -20,11 +20,11 @@ POST /v1/devices/register as "alice"@"default" {"chainId":2,"address":"0xa2","sh
 
 POST /v1/devices/register as "alice"@"default" {"chainId":3,"address":"0xa3","share":"s","signerUuid":"{uuid-5}"}
 => 500 text/plain; charset=utf-8
-failed to save signer
+internal error
 
 POST /v1/devices/register as "bob"@"default" {"chainId":1,"address":"0xa1","share":"squat"}
 => 500 text/plain; charset=utf-8
-failed to save account
+internal error
 
 GET /v1/devices as "alice"@"default" 
 => 200 application/json
@@ -79,8 +79,8 @@ POST /v1/devices as "bob"@"default" {"accountId":"{uuid-2}","address":"0xa1","ch
 resource not found
 
 PUT /v1/devices as "alice"@"default" {}
-=> 404 text/plain; charset=utf-8
-404 page not found
+=> 405 text/plain; charset=utf-8
+method not allowed
 
 DELETE /v1/devices/{uuid-1} as "alice"@"default" 
 => 405 text/plain; charset=utf-8
@@ -100,7 +100,7 @@ POST /v2/devices/create as "bob"@"default" {"chainId":80002,"address":"0xb2","sh
 
 POST /v2/devices/create as "bob"@"default" {"chainId":80002,"address":"0xb3","share":"s","signerUuid":"{uuid-15}"}
 => 500 text/plain; charset=utf-8
-failed to create a signer
+internal error
 
 GET /v2/accounts as "bob"@"default" 
 => 200 application/json

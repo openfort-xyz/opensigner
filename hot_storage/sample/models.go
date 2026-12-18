@@ -92,13 +92,19 @@ type DeviceResponse struct {
 	IsPrimary bool   `json:"isPrimary"`
 }
 
-type DeviceListResponse struct {
-	Object string           `json:"object"`
-	URL    string           `json:"url"`
-	Data   []DeviceResponse `json:"data"`
-	Start  int              `json:"start"`
-	End    int              `json:"end"`
-	Total  int              `json:"total"`
+// ListResponse is the envelope of every list endpoint. Lists are not paged, so
+// Start, End and Total describe the returned slice.
+type ListResponse[T any] struct {
+	Object string `json:"object"`
+	URL    string `json:"url"`
+	Data   []T    `json:"data"`
+	Start  int    `json:"start"`
+	End    int    `json:"end"`
+	Total  int    `json:"total"`
+}
+
+func newList[T any](url string, data []T) ListResponse[T] {
+	return ListResponse[T]{Object: "list", URL: url, Data: data, End: len(data) - 1, Total: len(data)}
 }
 
 type AccountResponse struct {
@@ -107,15 +113,6 @@ type AccountResponse struct {
 	Username string `json:"username"`
 	ChainId  int64  `json:"chainId"`
 	SignerId string `json:"signerId"`
-}
-
-type AccountListResponse struct {
-	Object string            `json:"object"`
-	URL    string            `json:"url"`
-	Data   []AccountResponse `json:"data"`
-	Start  int               `json:"start"`
-	End    int               `json:"end"`
-	Total  int               `json:"total"`
 }
 
 type CreateEmbeddedRequestV2 struct {

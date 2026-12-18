@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -35,9 +34,7 @@ func setupHandlerTest(t *testing.T) {
 }
 
 func asUser(r *http.Request, userId, provider string) *http.Request {
-	ctx := context.WithValue(r.Context(), fieldUserId, userId)
-	ctx = context.WithValue(ctx, fieldAuthProvider, provider)
-	return r.WithContext(ctx)
+	return withIdentity(r, identity{userID: userId, provider: provider})
 }
 
 func seedAccount(t *testing.T, userId, provider, address string) (Account, Device) {
@@ -108,7 +105,7 @@ func TestListAccountsIsScopedToUserAndProvider(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("list accounts got %d, want 200", w.Code)
 	}
-	var resp AccountListResponse
+	var resp ListResponse[AccountResponse]
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
@@ -194,7 +191,7 @@ func TestBareDevicesPathRoutesToList(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET /v1/devices got %d, want the device list", w.Code)
 	}
-	var resp DeviceListResponse
+	var resp ListResponse[DeviceResponse]
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}

@@ -3,10 +3,49 @@ package main
 import (
 	"context"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"strings"
 )
+
+// identity is the authenticated subject of a request: a user id, and the auth
+// provider that vouched for it. The same user id under another provider is a
+// different subject.
+type identity struct {
+	userID   string
+	provider string
+}
+
+type identityKey struct{}
+
+func withIdentity(r *http.Request, id identity) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), identityKey{}, id))
+}
+
+// identityFrom returns the subject authMiddleware attached to the request. ok
+// is false when the request never passed through it.
+func identityFrom(r *http.Request) (identity, bool) {
+	id, ok := r.Context().Value(identityKey{}).(identity)
+	return id, ok && id.userID != ""
+}
+
+// contentTypeMiddleware requires exactly application/json (parsed, not
+// substring-matched) on requests with a body. text/plain and an absent
+// Content-Type are CORS-safelisted, so accepting them would let state-changing
+// requests skip the CORS preflight.
+func contentTypeMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch {
+			mediaType, _, err := mime.ParseMediaType(r.Header.Get(contentTypeHeader))
+			if err != nil || mediaType != contentTypeJSON {
+				http.Error(w, "unsupported content type", http.StatusUnsupportedMediaType)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 func corsMiddleware(next http.Handler) http.Handler {
 	allowedOrigins := getAllowedOrigins()
@@ -60,9 +99,6 @@ func authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		slog.Debug("authenticated request", slog.String("userId", sanitizeLogValue(userId)))
-		ctx := context.WithValue(r.Context(), fieldUserId, userId)
-		ctx = context.WithValue(ctx, fieldAuthProvider, authProvider)
-		authenticatedRequest := r.WithContext(ctx)
-		next.ServeHTTP(w, authenticatedRequest)
+		next.ServeHTTP(w, withIdentity(r, identity{userID: userId, provider: authProvider}))
 	})
 }
