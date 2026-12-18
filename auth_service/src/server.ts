@@ -9,10 +9,14 @@ import express from "express";
 import { Pool } from "pg";
 import { isOriginAllowed, postgresDsn, resolveClientIp, secureCookiesFor } from "./helpers";
 
+function fatal(message: string): never {
+  console.error(`FATAL: ${message}`);
+  process.exit(1);
+}
+
 const jwtSecret = process.env["JWT_SECRET"];
 if (!jwtSecret) {
-  console.error("FATAL: JWT_SECRET environment variable must be set");
-  process.exit(1);
+  fatal("JWT_SECRET environment variable must be set");
 }
 
 // DB_PASS has no fallback: a default here would be a credential every reader
@@ -37,6 +41,15 @@ const useSecureCookies = secureCookiesFor(baseURL);
 
 export const databasePool = new Pool({
   connectionString: dsn,
+  // Fail a request when no connection can be had, instead of waiting forever
+  // on a database that is down.
+  connectionTimeoutMillis: 5000,
+});
+
+// pg emits "error" on the pool when an idle connection drops, for example when
+// Postgres restarts. With no listener Node treats it as uncaught and exits.
+databasePool.on("error", (error) => {
+  console.error("idle database connection failed:", error.message);
 });
 
 export const auth = betterAuth({
@@ -54,12 +67,7 @@ export const auth = betterAuth({
     jwt(),
     username({
       maxUsernameLength: 30,
-      usernameValidator: (username: string) => {
-        if (username === "admin") {
-          return false;
-        }
-        return true;
-      },
+      usernameValidator: (username: string) => username !== "admin",
     }),
   ],
   emailAndPassword: {
@@ -93,11 +101,10 @@ const BETTER_AUTH_DEFAULT_SECRET = "better-auth-secret-12345678901234567890";
 
 async function assertStartupConfig(): Promise<void> {
   if (!baseURL) {
-    console.error(
-      "FATAL: BETTER_AUTH_BASE_URL must be set. Without it the issued JWTs carry " +
+    fatal(
+      "BETTER_AUTH_BASE_URL must be set. Without it the issued JWTs carry " +
         "empty iss/aud claims, which hot_storage rejects.",
     );
-    process.exit(1);
   }
   if (!useSecureCookies) {
     console.warn(
@@ -107,26 +114,24 @@ async function assertStartupConfig(): Promise<void> {
   }
   const resolved = (await auth.$context).secret;
   if (resolved === BETTER_AUTH_DEFAULT_SECRET) {
-    console.error(
-      "FATAL: better-auth resolved to its default secret. JWT_SECRET was not applied. " +
+    fatal(
+      "better-auth resolved to its default secret. JWT_SECRET was not applied. " +
         "Pass it as the top-level `secret` option.",
     );
-    process.exit(1);
   }
   if (resolved !== jwtSecret) {
-    console.error(
-      "FATAL: the resolved better-auth secret does not match JWT_SECRET. " +
+    fatal(
+      "the resolved better-auth secret does not match JWT_SECRET. " +
         "Check for a competing BETTER_AUTH_SECRET/AUTH_SECRET in the environment.",
     );
-    process.exit(1);
   }
   if (resolved.length < 32) {
-    console.error(`FATAL: JWT_SECRET must be at least 32 characters (got ${resolved.length}).`);
-    process.exit(1);
+    fatal(`JWT_SECRET must be at least 32 characters (got ${resolved.length}).`);
   }
 }
 
 const app = express();
+app.disable("x-powered-by");
 
 app.use(
   cors({
@@ -156,11 +161,13 @@ app.use((req, _res, next) => {
   next();
 });
 
-app.all("/api/auth/*splat", toNodeHandler(auth));
+const authHandler = toNodeHandler(auth);
+
+app.all("/api/auth/*splat", authHandler);
 
 app.get("/.well-known/jwks.json", (req: Request, res: Response) => {
   req.url = "/api/auth/jwks";
-  toNodeHandler(auth)(req, res);
+  authHandler(req, res);
 });
 
 // Origin validation endpoint for nginx auth_request subrequest.
@@ -184,13 +191,17 @@ app.get("/health", (_req: Request, res: Response) => {
   res.json({ status: "ok" });
 });
 
-const HOST = process.env["HOST"] || "localhost";
-const PORT = process.env["PORT"] || 3000;
+// With HOST unset the server listens on every interface.
+const HOST = process.env["HOST"];
+const PORT = Number(process.env["PORT"] || 3000);
 
-// Only listen when this module is the entry point. It doubles as the config file
-// for the @better-auth/cli migration step, which imports it; binding a port on
-// import would make the service appear reachable during migrations and start a
-// listener nothing owns.
+// In-flight requests get this long to finish after SIGTERM. Docker sends
+// SIGKILL 10 seconds after the signal by default, so this stays under it.
+const SHUTDOWN_GRACE_MS = 8000;
+
+// Only listen when this module is the entry point. migrate.ts imports it for
+// the auth configuration; binding a port on import would make the service
+// appear reachable during migrations and start a listener nothing owns.
 if (require.main === module) {
   void (async () => {
     try {
@@ -199,8 +210,21 @@ if (require.main === module) {
       console.error("FATAL: startup checks could not run:", err);
       process.exit(1);
     }
-    app.listen(PORT, () => {
-      console.log(`Better Auth server running on http://${HOST}:${PORT}`);
-    });
+    const onListening = () => {
+      console.log(`Better Auth server running on http://${HOST ?? "0.0.0.0"}:${PORT}`);
+    };
+    const server = HOST ? app.listen(PORT, HOST, onListening) : app.listen(PORT, onListening);
+
+    // Node does not act on SIGTERM when it runs as PID 1 in a container, so
+    // without this handler every stop waits for the SIGKILL and drops whatever
+    // was in flight.
+    const shutdown = () => {
+      setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
+      server.close(() => {
+        void databasePool.end().finally(() => process.exit(0));
+      });
+    };
+    process.once("SIGTERM", shutdown);
+    process.once("SIGINT", shutdown);
   })();
 }
