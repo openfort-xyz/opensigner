@@ -12,6 +12,6 @@
   },
   "packageManager": "pnpm@10.28.2",
   "devDependencies": {
-    "newman": "6.2.2"
+    "newman": "6.2.3"
   }
 }
