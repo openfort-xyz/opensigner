@@ -311,7 +311,7 @@ jobs:
             echo "ERROR: compose resolved with no credentials set; :? guards are missing"
             exit 1
           fi
-          if ! echo "$output" | grep -q "must be set"; then
+          if ! grep -q "must be set" <<<"$output"; then
             echo "ERROR: compose failed, but not on a missing-credential guard:"
             echo "$output"
             exit 1
