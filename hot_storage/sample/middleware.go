@@ -59,7 +59,7 @@ func authMiddleware(next http.Handler) http.Handler {
 			unauthorized(w)
 			return
 		}
-		slog.Debug("authenticated request", slog.String("userId", userId))
+		slog.Debug("authenticated request", slog.String("userId", sanitizeLogValue(userId)))
 		ctx := context.WithValue(r.Context(), fieldUserId, userId)
 		ctx = context.WithValue(ctx, fieldAuthProvider, authProvider)
 		authenticatedRequest := r.WithContext(ctx)
