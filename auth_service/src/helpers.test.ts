@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOriginAllowed, resolveClientIp, secureCookiesFor } from "./helpers";
+import { isOriginAllowed, postgresDsn, resolveClientIp, secureCookiesFor } from "./helpers";
 
 describe("secureCookiesFor", () => {
   it("enables Secure cookies for an https base URL", () => {
@@ -59,5 +59,27 @@ describe("isOriginAllowed", () => {
   it("refuses prefix and suffix lookalikes", () => {
     expect(isOriginAllowed("http://localhost:7050.evil.example", allowed)).toBe(false);
     expect(isOriginAllowed("http://localhost:705", allowed)).toBe(false);
+  });
+});
+
+describe("postgresDsn", () => {
+  it("keeps a password with URL metacharacters intact", () => {
+    const password = "p@ss/w:rd#1?x=y&z %+";
+    const url = new URL(
+      postgresDsn({
+        host: "db.internal",
+        port: "5432",
+        database: "authservice",
+        user: "auth@user",
+        password,
+        sslmode: "require",
+      }),
+    );
+
+    expect(decodeURIComponent(url.password)).toBe(password);
+    expect(decodeURIComponent(url.username)).toBe("auth@user");
+    expect(url.host).toBe("db.internal:5432");
+    expect(url.pathname).toBe("/authservice");
+    expect(url.searchParams.get("sslmode")).toBe("require");
   });
 });

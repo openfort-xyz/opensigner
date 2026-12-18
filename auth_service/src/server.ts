@@ -7,7 +7,7 @@ import cors from "cors";
 import type { Request, Response } from "express";
 import express from "express";
 import { Pool } from "pg";
-import { isOriginAllowed, resolveClientIp, secureCookiesFor } from "./helpers";
+import { isOriginAllowed, postgresDsn, resolveClientIp, secureCookiesFor } from "./helpers";
 
 const jwtSecret = process.env["JWT_SECRET"];
 if (!jwtSecret) {
@@ -15,13 +15,16 @@ if (!jwtSecret) {
   process.exit(1);
 }
 
-const dbhost = process.env["DB_HOST"] || "localhost";
-const dbport = process.env["DB_PORT"] || "5432";
-const dbname = process.env["DB_NAME"] || "authservice";
-const dbuser = process.env["DB_USER"] || "postgres";
-const dbpass = process.env["DB_PASS"] || "postgres";
-const dbsslmode = process.env["DB_SSLMODE"] || "require";
-const dsn = `postgres://${dbuser}:${dbpass}@${dbhost}:${dbport}/${dbname}?sslmode=${dbsslmode}`;
+// DB_PASS has no fallback: a default here would be a credential every reader
+// of this repository knows.
+const dsn = postgresDsn({
+  host: process.env["DB_HOST"] || "localhost",
+  port: process.env["DB_PORT"] || "5432",
+  database: process.env["DB_NAME"] || "authservice",
+  user: process.env["DB_USER"] || "postgres",
+  password: process.env["DB_PASS"] ?? "",
+  sslmode: process.env["DB_SSLMODE"] || "require",
+});
 const baseURL = process.env["BETTER_AUTH_BASE_URL"];
 
 const allowedOrigins = process.env["ALLOWED_ORIGINS"]
