@@ -344,7 +344,7 @@ func handleRegisterDevice(w http.ResponseWriter, r *http.Request, id identity) {
 		resp.Signer = signerPrefix + account.SignerId
 	}
 	if err != nil {
-		serverError(w, r, err)
+		failCreate(w, r, err)
 		return
 	}
 

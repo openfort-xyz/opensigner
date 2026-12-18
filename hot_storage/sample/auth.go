@@ -94,6 +94,7 @@ func sanitizeLogValue(s string) string {
 }
 
 func unauthorized(w http.ResponseWriter) {
+	w.Header().Set(contentTypeHeader, contentTypeJSON)
 	w.WriteHeader(http.StatusUnauthorized)
 	w.Write([]byte(`{"error":"unauthorized"}`))
 }

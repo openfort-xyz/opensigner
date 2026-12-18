@@ -23,8 +23,8 @@ POST /v1/devices/register as "alice"@"default" {"chainId":3,"address":"0xa3","sh
 internal error
 
 POST /v1/devices/register as "bob"@"default" {"chainId":1,"address":"0xa1","share":"squat"}
-=> 500 text/plain; charset=utf-8
-internal error
+=> 409 text/plain; charset=utf-8
+resource already exists
 
 GET /v1/devices as "alice"@"default" 
 => 200 application/json
@@ -243,11 +243,11 @@ POST /v2/accounts/migrated-data?accountId=x as "alice"@"default" {}
 method not allowed
 
 GET /v2/accounts as ""@"" 
-=> 401 
+=> 401 application/json
 {"error":"unauthorized"}
 
 POST /v1/devices/init as ""@"" {"chainId":1}
-=> 401 
+=> 401 application/json
 {"error":"unauthorized"}
 
 GET /v3/unknown as "alice"@"default" 
