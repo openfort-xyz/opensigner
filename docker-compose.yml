@@ -32,7 +32,7 @@ services:
       - ./iframe/iframe_nginx.conf:/etc/nginx/conf.d/default.conf:ro
     # Pinned by digest. This component reconstructs private keys in the
     # browser, so the exact build in use must be reproducible and explicit.
-    image: ${IFRAME_IMAGE:-ghcr.io/openfort-xyz/iframe@sha256:2792fc965a6ad4259f764e46a1d2c4a58a1cff820e10e437e0c653ac51a4c1c9}
+    image: ${IFRAME_IMAGE:-ghcr.io/openfort-xyz/iframe@sha256:4aeaf725c3a98a5a7579e515a3cba8263fcd5275b921dab4690f55adc9274bc8}
     environment:
       PORT: ${IFRAME_CONTAINER_PORT:-5173}
     networks:
