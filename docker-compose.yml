@@ -141,7 +141,7 @@ services:
   cold_storage:
     container_name: coldstorage
     platform: linux/amd64
-    image: ghcr.io/openfort-xyz/shield:v0.5.5@sha256:0795cf73c7fe3b10819dd2a7fe971e0407be9792c28c730a72d5ab38f3d3c476
+    image: ghcr.io/openfort-xyz/shield:v0.5.9@sha256:5cf6b40784bc2cc2fed7a35dd80932079433ce25a753ee1072dcef589135bad8
     command: server
     depends_on:
       postgres:
