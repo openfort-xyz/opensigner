@@ -6,18 +6,16 @@ packages: []
 # react-server-dom-webpack are auto-installed peers, which overrides do not
 # reach, so they are direct devDependencies in package.json instead.
 overrides:
-  # vocs 2.8.5 builds with plugin-rsc 0.5.26; 0.5.33+ adds a customClientEntry
-  # guard that vocs's config trips, so hold every consumer (waku included) here.
-  "@vitejs/plugin-rsc": "0.5.26"
-  "@babel/core": ">=7.29.6"
+  "@babel/core": ">=7.29.6 <8"
   "@hono/node-server@2": ">=2.1.6"
   body-parser: ">=2.4.0"
   cross-spawn: ">=7.1.1"
   esbuild: ">=0.28.1"
   fast-uri: ">=3.1.9 <4"
-  hono: ">=4.13.16"
+  hono: ">=4.13.26 <5"
   ip-address: ">=10.3.1"
   js-yaml: ">=4.3.1"
+  parse5: ">=8.1.1 <9"
   nanoid: ">=3.3.18 <4"
   "semver@>=6.0.0 <6.3.2": ">=6.3.2"
   terser: ">=5.51.3"

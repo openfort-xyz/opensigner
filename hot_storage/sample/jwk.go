@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/MicahParks/jwkset"
 	"github.com/MicahParks/keyfunc/v3"
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -29,12 +30,31 @@ func getOrCreateKeyfunc(jwkURL string) (keyfunc.Keyfunc, error) {
 		return k, nil
 	}
 
-	k, err := keyfunc.NewDefault([]string{jwkURL})
+	storage, err := jwkset.NewDefaultHTTPClient([]string{jwkURL})
+	if err != nil {
+		return nil, err
+	}
+	// "use" is optional, and better-auth leaves it out of its keys.
+	k, err = keyfunc.New(keyfunc.Options{
+		Storage:      storage,
+		UseWhitelist: []jwkset.USE{jwkset.UseSig, ""},
+	})
 	if err != nil {
 		return nil, err
 	}
 	jwkCache[jwkURL] = k
 	return k, nil
+}
+
+// verificationKey returns the signing key the token names. The kid is required
+// because keyfunc otherwise tries every key in the set, whatever its use.
+func verificationKey(k keyfunc.Keyfunc) jwt.Keyfunc {
+	return func(token *jwt.Token) (any, error) {
+		if kid, ok := token.Header["kid"].(string); !ok || kid == "" {
+			return nil, errors.New("missing kid header")
+		}
+		return k.Keyfunc(token)
+	}
 }
 
 // validate verifies the token's signature against the key set at jwkURL and
@@ -51,7 +71,7 @@ func validate(token, jwkURL, expectedIss, expectedAud string) (string, error) {
 		return "", err
 	}
 
-	parsed, err := jwt.Parse(token, k.Keyfunc,
+	parsed, err := jwt.Parse(token, verificationKey(k),
 		jwt.WithValidMethods([]string{"EdDSA", "RS256", "ES256"}),
 		jwt.WithIssuer(expectedIss),
 		jwt.WithAudience(expectedAud),

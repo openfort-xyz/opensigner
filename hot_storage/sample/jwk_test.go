@@ -25,14 +25,21 @@ const (
 // keys between tests.
 func startJWKS(t *testing.T) (*httptest.Server, *ecdsa.PrivateKey) {
 	t.Helper()
+	return startJWKSWithMembers(t, `"alg":"ES256","use":"sig",`)
+}
+
+// startJWKSWithMembers is startJWKS with the given optional JWK members.
+func startJWKSWithMembers(t *testing.T, members string) (*httptest.Server, *ecdsa.PrivateKey) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatalf("failed to generate key: %v", err)
 	}
 	b64 := base64.RawURLEncoding.EncodeToString
 	jwks := fmt.Sprintf(
-		`{"keys":[{"kty":"EC","crv":"P-256","kid":%q,"alg":"ES256","use":"sig","x":%q,"y":%q}]}`,
+		`{"keys":[{"kty":"EC","crv":"P-256","kid":%q,%s"x":%q,"y":%q}]}`,
 		testKid,
+		members,
 		b64(key.PublicKey.X.FillBytes(make([]byte, 32))),
 		b64(key.PublicKey.Y.FillBytes(make([]byte, 32))),
 	)
@@ -47,7 +54,9 @@ func startJWKS(t *testing.T) (*httptest.Server, *ecdsa.PrivateKey) {
 func signToken(t *testing.T, key *ecdsa.PrivateKey, kid string, claims jwt.MapClaims) string {
 	t.Helper()
 	token := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
-	token.Header["kid"] = kid
+	if kid != "" {
+		token.Header["kid"] = kid
+	}
 	signed, err := token.SignedString(key)
 	if err != nil {
 		t.Fatalf("failed to sign token: %v", err)
@@ -175,4 +184,30 @@ func TestValidateRejectsForgedSignatures(t *testing.T) {
 			t.Fatal("a token signed by a key outside the set was accepted")
 		}
 	})
+}
+
+func TestValidateChecksKeyUse(t *testing.T) {
+	tests := []struct {
+		name    string
+		members string
+		kid     string
+		wantErr bool
+	}{
+		{"signing key", `"use":"sig",`, testKid, false},
+		{"key without a use", "", testKid, false},
+		{"signing key without a kid", `"use":"sig",`, "", true},
+		{"encryption key", `"use":"enc",`, testKid, true},
+		{"encryption key without a kid", `"use":"enc",`, "", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server, key := startJWKSWithMembers(t, tt.members)
+			token := signToken(t, key, tt.kid, validClaims())
+			_, err := validate(token, server.URL, testIssuer, testAudience)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("got error %v, want error: %t", err, tt.wantErr)
+			}
+		})
+	}
 }
