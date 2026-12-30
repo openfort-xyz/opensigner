@@ -10,7 +10,7 @@ overrides:
   handlebars: ">=4.7.10"
   "jose@4": ">=4.15.5"
   lodash: ">=4.18.0"
-  node-forge: ">=1.4.4"
+  node-forge: "~1.5.0"
   qs: ">=6.16.1"
   "semver@>=7.0.0 <7.8.6": ">=7.8.6"
   underscore: ">=1.13.8"
