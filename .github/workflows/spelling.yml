@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
 
       - name: misspell
-        uses: reviewdog/action-misspell@v1.31.1
+        uses: reviewdog/action-misspell@v1.31.2
         with:
           github_token: ${{ secrets.github_token }}
           locale: US

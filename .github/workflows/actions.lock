@@ -14,7 +14,7 @@ workflows:
         - 'peter-evans/create-issue-from-file@v6.1.0'
     '.github/workflows/spelling.yml':
         - 'actions/checkout@v7.0.1'
-        - 'reviewdog/action-misspell@v1.31.1'
+        - 'reviewdog/action-misspell@v1.31.2'
     '.github/workflows/verify-lockfile.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/verify.yml':
@@ -58,8 +58,8 @@ dependencies:
         commit: 'sha1-73e46992e05b19abd31f2f3c20e0e7370d762115'
         owner_id: 21320719
         repo_id: 262289747
-    'reviewdog/action-misspell@v1.31.1':
-        ref: 'v1.31.1'
-        commit: 'sha1-ebdfc4655a67997a255a63b9e4b71abf32c98e6b'
+    'reviewdog/action-misspell@v1.31.2':
+        ref: 'v1.31.2'
+        commit: 'sha1-e7d3587f2dc1c4648266ac00a4ab7142273e8300'
         owner_id: 48765237
         repo_id: 208637003
