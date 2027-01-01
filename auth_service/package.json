@@ -15,20 +15,20 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "better-auth": "1.7.27",
+    "better-auth": "1.7.32",
     "cors": "2.8.6",
     "express": "5.3.0",
     "pg": "8.23.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.12",
     "@types/cors": "2.8.19",
     "@types/express": "5.0.6",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "ts-node": "10.9.2",
     "typescript": "5.8.3",
-    "vite": "8.3.8",
+    "vite": "8.4.6",
     "vitest": "4.1.12"
   }
 }
